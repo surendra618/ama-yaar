@@ -122,6 +122,7 @@ export default function CreatorDashboardPage() {
   const wallet = data?.wallet || {};
   const transactions = data?.transactions || [];
   const payouts = data?.payouts || [];
+  const featuredProducts = data?.featuredProducts || [];
   const promoProducts = data?.promoProducts || [];
 
   const storeOrigin = window.location.origin;
@@ -165,61 +166,195 @@ export default function CreatorDashboardPage() {
     }
   };
 
+  if (errorMsg && !creator) {
+    return (
+      <div className="min-h-[75vh] flex items-center justify-center px-4 py-16 bg-black text-white">
+        <div className="max-w-md w-full rounded-2xl border border-neutral-800 bg-neutral-900/80 p-7 text-center space-y-4">
+          <AlertCircle className="h-8 w-8 text-rose-400 mx-auto" />
+          <h2 className="text-lg font-bold text-white">Unable to Load Creator Studio</h2>
+          <p className="text-xs text-neutral-400">{errorMsg}</p>
+          <button
+            type="button"
+            onClick={fetchDashboard}
+            className="inline-flex items-center justify-center rounded-lg bg-white text-black px-5 py-2.5 text-xs font-bold hover:bg-neutral-200 transition cursor-pointer"
+          >
+            Try Again
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const isApproved = creator?.status === 'approved';
+  const isRejected = creator?.status === 'rejected';
+  const isSuspended = creator?.status === 'suspended';
+  const isPendingReview = !isApproved && !isRejected && !isSuspended;
+
+  const statusBadgeClass = isApproved
+    ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40'
+    : isRejected || isSuspended
+    ? 'bg-rose-500/20 text-rose-400 border border-rose-500/40'
+    : 'bg-amber-500/20 text-amber-400 border border-amber-500/40';
+
+  const statusLabel =
+    creator?.status === 'under_review'
+      ? 'Under Review'
+      : creator?.status === 'submitted'
+      ? 'Pending Review'
+      : creator?.status;
+
   return (
-    <div className="min-h-screen bg-black text-white py-10 px-4 sm:px-6 lg:px-12 selection:bg-white selection:text-black">
-      <div className="max-w-7xl mx-auto space-y-8">
+    <div className="min-h-screen bg-[#0a0a0a] text-white py-8 sm:py-10 px-4 sm:px-6 lg:px-12 selection:bg-white selection:text-black">
+      <div className="max-w-6xl mx-auto space-y-6">
         
         {/* Top Header Bar */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-neutral-800 pb-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-neutral-800/80 pb-5">
           <div>
-            <div className="flex items-center gap-2">
-              <span className="text-[10px] font-black uppercase tracking-widest text-neutral-400">
-                Amayaar Creator Studio
-              </span>
-              <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider ${
-                creator?.status === 'approved' ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40' :
-                creator?.status === 'submitted' ? 'bg-amber-500/20 text-amber-400 border border-amber-500/40' :
-                'bg-neutral-800 text-neutral-400'
-              }`}>
-                {creator?.status}
+            <div className="flex items-center gap-2.5 text-xs text-neutral-400">
+              <span className="font-medium">Creator Studio</span>
+              <span className="text-neutral-700">/</span>
+              <span className="inline-flex items-center gap-1.5 font-medium text-neutral-200">
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    isApproved
+                      ? 'bg-emerald-400'
+                      : isRejected || isSuspended
+                      ? 'bg-rose-400'
+                      : 'bg-amber-400'
+                  }`}
+                />
+                {statusLabel}
               </span>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-black uppercase tracking-tight text-white mt-1">
-              Welcome back, {creator?.name}
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white mt-1">
+              {creator?.name}
             </h1>
           </div>
 
-          <div className="flex items-center gap-3">
-            <button
-              onClick={() => setBankModalOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-neutral-800 bg-neutral-900 px-4 py-2.5 text-xs font-bold text-neutral-300 hover:text-white hover:border-neutral-700 transition"
-            >
-              <Building2 className="h-3.5 w-3.5" /> Payout Settings
-            </button>
-            <button
-              onClick={() => setPayoutModalOpen(true)}
-              disabled={wallet.available < 500}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-white text-black px-5 py-2.5 text-xs font-black uppercase tracking-wider hover:bg-neutral-200 transition disabled:opacity-40 disabled:cursor-not-allowed shadow-md"
-            >
-              <Wallet className="h-3.5 w-3.5" /> Request Payout
-            </button>
-          </div>
+          {isApproved && (
+            <div className="flex items-center gap-2.5">
+              <button
+                onClick={() => setBankModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-800 bg-neutral-900 px-3.5 py-2 text-xs font-medium text-neutral-200 hover:bg-neutral-800 transition cursor-pointer"
+              >
+                <Building2 className="h-3.5 w-3.5 text-neutral-400" /> Payout Settings
+              </button>
+              <button
+                onClick={() => setPayoutModalOpen(true)}
+                disabled={wallet.available < 500}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-white text-black px-4 py-2 text-xs font-semibold hover:bg-neutral-200 transition disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              >
+                <Wallet className="h-3.5 w-3.5" /> Request Payout
+              </button>
+            </div>
+          )}
         </div>
 
-        {/* Notice if Under Review */}
-        {creator?.status !== 'approved' && (
-          <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-5 flex items-start gap-3.5">
-            <Clock className="h-5 w-5 text-amber-400 shrink-0 mt-0.5" />
-            <div>
-              <h4 className="text-xs font-black uppercase tracking-wide text-amber-300">
-                Application Under Review
-              </h4>
-              <p className="text-xs text-amber-200/80 mt-1 leading-relaxed">
-                Your profile is currently being reviewed by our partnerships team. You will be notified as soon as your custom discount code and commission tracking are fully active.
-              </p>
-            </div>
+        {/* Pre-Approval / Rejected / Suspended Gate */}
+        {!isApproved ? (
+          <div className="max-w-xl pt-2">
+            {isPendingReview && (
+              <div className="rounded-xl bg-[#111] p-6 sm:p-7 space-y-6">
+                <div className="space-y-1.5">
+                  <p className="text-xs font-medium text-amber-400">
+                    Under review · 24–48 hours
+                  </p>
+                  <h2 className="text-lg font-semibold tracking-tight text-white">
+                    Your application is with our team
+                  </h2>
+                  <p className="text-xs text-neutral-400 leading-relaxed">
+                    Once approved, your referral link, discount code, and payout settings will appear on this page.
+                  </p>
+                </div>
+
+                <dl className="divide-y divide-neutral-800/80 border-y border-neutral-800/80 text-xs">
+                  <div className="py-2.5 flex items-center justify-between gap-4">
+                    <dt className="text-neutral-500">Email</dt>
+                    <dd className="text-neutral-200 font-medium truncate">{creator?.email}</dd>
+                  </div>
+                  <div className="py-2.5 flex items-center justify-between gap-4">
+                    <dt className="text-neutral-500">Platform</dt>
+                    <dd className="text-neutral-200 font-medium">
+                      {creator?.primaryPlatform || 'Instagram'} ({(creator?.followerCount || 0).toLocaleString()})
+                    </dd>
+                  </div>
+                  <div className="py-2.5 flex items-center justify-between gap-4">
+                    <dt className="text-neutral-500">Handle</dt>
+                    <dd className="text-neutral-200 font-medium truncate">
+                      {creator?.instagram || creator?.youtube || creator?.otherSocial || '—'}
+                    </dd>
+                  </div>
+                </dl>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  <Link
+                    to="/"
+                    className="inline-flex items-center justify-center rounded-lg bg-white text-black px-4 py-2 text-xs font-semibold hover:bg-neutral-200 transition"
+                  >
+                    Back to store
+                  </Link>
+                  <Link
+                    to="/pages/creators"
+                    className="inline-flex items-center justify-center rounded-lg border border-neutral-800 px-4 py-2 text-xs font-medium text-neutral-300 hover:text-white hover:border-neutral-700 transition"
+                  >
+                    Program details
+                  </Link>
+                </div>
+              </div>
+            )}
+
+            {isRejected && (
+              <div className="rounded-xl bg-[#111] p-6 sm:p-7 space-y-5">
+                <div className="space-y-1.5">
+                  <p className="text-xs font-medium text-rose-400">Not approved</p>
+                  <h2 className="text-lg font-semibold tracking-tight text-white">
+                    Application couldn&apos;t be approved
+                  </h2>
+                  <p className="text-xs text-neutral-400 leading-relaxed">
+                    {creator?.rejectionReason ||
+                      'Your previous application was not approved. You can update your profile details and apply again.'}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-3">
+                  <Link
+                    to="/pages/creator-application"
+                    className="inline-flex items-center justify-center rounded-lg bg-white text-black px-4 py-2 text-xs font-semibold hover:bg-neutral-200 transition"
+                  >
+                    Update &amp; reapply
+                  </Link>
+                  <Link
+                    to="/contact"
+                    className="inline-flex items-center justify-center rounded-lg border border-neutral-800 px-4 py-2 text-xs font-medium text-neutral-300 hover:text-white hover:border-neutral-700 transition"
+                  >
+                    Contact support
+                  </Link>
+                </div>
+              </div>
+            )}
+
+            {isSuspended && (
+              <div className="rounded-xl bg-[#111] p-6 sm:p-7 space-y-5">
+                <div className="space-y-1.5">
+                  <p className="text-xs font-medium text-rose-400">Account suspended</p>
+                  <h2 className="text-lg font-semibold tracking-tight text-white">
+                    Creator access is paused
+                  </h2>
+                  <p className="text-xs text-neutral-400 leading-relaxed">
+                    {creator?.rejectionReason ||
+                      'Your creator account is currently suspended. Contact our team if you need help.'}
+                  </p>
+                </div>
+                <Link
+                  to="/contact"
+                  className="inline-flex items-center justify-center rounded-lg bg-white text-black px-4 py-2 text-xs font-semibold hover:bg-neutral-200 transition"
+                >
+                  Contact support
+                </Link>
+              </div>
+            )}
           </div>
-        )}
+        ) : (
+          <>
 
         {/* Tracking Code & Promo Assets Banner */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -331,6 +466,53 @@ export default function CreatorDashboardPage() {
           </div>
         </div>
 
+        {/* Admin-Pinned Featured Drops (if any assigned) */}
+        {featuredProducts.length > 0 && (
+          <div className="rounded-2xl border border-amber-500/30 bg-neutral-900/50 p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <span className="text-[10px] font-bold uppercase tracking-widest text-amber-400">
+                  Assigned by Amayaar
+                </span>
+                <h3 className="text-sm font-black uppercase tracking-wider text-white mt-0.5">
+                  Featured Drops for You
+                </h3>
+                <p className="text-xs text-neutral-400 mt-0.5">
+                  Priority pieces selected for your audience — copy a direct tracked link.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3 pt-1">
+              {featuredProducts.map((p) => {
+                const productLink = `${storeOrigin}/products/${p.slug}?ref=${creator?.creatorCode}`;
+                return (
+                  <div key={p._id} className="rounded-xl border border-amber-500/20 bg-black/70 p-2.5 flex flex-col justify-between">
+                    <div className="aspect-square rounded-lg overflow-hidden bg-neutral-900 mb-2">
+                      <img
+                        src={getMediaUrl(p.images?.[0])}
+                        alt={p.name}
+                        className="h-full w-full object-cover"
+                      />
+                    </div>
+                    <h4 className="text-[11px] font-bold text-white truncate">{p.name}</h4>
+                    <p className="text-[11px] font-black text-amber-400 mt-0.5">₹{p.price}</p>
+                    <button
+                      onClick={() => {
+                        navigator.clipboard.writeText(productLink);
+                        alert(`Tracked product link copied! \n${productLink}`);
+                      }}
+                      className="mt-2 w-full rounded-md bg-white text-black py-1 text-[10px] font-black uppercase tracking-wider hover:bg-neutral-200 transition"
+                    >
+                      Copy Link
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {/* Promo Drops Catalog (Quick Link Generator) */}
         <div className="rounded-2xl border border-neutral-800 bg-neutral-900/30 p-6 space-y-4">
           <div className="flex items-center justify-between">
@@ -437,6 +619,8 @@ export default function CreatorDashboardPage() {
             )}
           </div>
         </div>
+          </>
+        )}
 
       </div>
 

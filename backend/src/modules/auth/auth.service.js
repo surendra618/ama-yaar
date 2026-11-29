@@ -57,9 +57,12 @@ async function register({ name, email, password, phone, role = 'customer' }) {
     throw new ApiError(400, 'Name, email and password are required');
   }
 
-  const existingUser = await User.findOne({ email: email.toLowerCase() });
+  const existingUser = await User.findOne({ email: email.toLowerCase() }).select('+password');
   if (existingUser) {
-    throw new ApiError(409, 'User with this email already exists');
+    if (existingUser.googleId && !existingUser.password) {
+      throw new ApiError(409, 'This email is already registered with Google Sign-In. Please continue with Google.');
+    }
+    throw new ApiError(409, 'User with this email already exists. Please sign in instead.');
   }
 
   const salt = await bcrypt.genSalt(10);
@@ -130,6 +133,19 @@ async function login({ email, password, role }) {
 
   if (user.status === 'blocked') {
     throw new ApiError(403, 'Your account has been suspended. Please contact support.');
+  }
+
+  if (!user.password) {
+    if (user.googleId) {
+      throw new ApiError(
+        400,
+        'You have logged in with Google using this email. Please continue with Google Sign-In or use Forgot Password to set a password.'
+      );
+    }
+    throw new ApiError(
+      400,
+      'No password is set for this account. Please sign in with Mobile OTP or use Forgot Password to create a password.'
+    );
   }
 
   const isMatch = await bcrypt.compare(password, user.password);

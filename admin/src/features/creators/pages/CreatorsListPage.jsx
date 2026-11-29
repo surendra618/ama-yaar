@@ -15,6 +15,9 @@ import {
   Building2,
   Check,
   ChevronRight,
+  Star,
+  X,
+  PackagePlus,
 } from 'lucide-react';
 import api from '../../../lib/axios';
 import DataTable from '../../../components/DataTable';
@@ -33,6 +36,58 @@ export default function CreatorsListPage() {
   const [selectedCreator, setSelectedCreator] = useState(null);
   const [statusUpdating, setStatusUpdating] = useState(false);
   const [actionError, setActionError] = useState('');
+
+  // Featured Products panel (inside creator modal)
+  const [featuredTab, setFeaturedTab] = useState('view'); // 'view' | 'add'
+  const [allProducts, setAllProducts] = useState([]);
+  const [productsLoading, setProductsLoading] = useState(false);
+  const [productSearch, setProductSearch] = useState('');
+  const [featuredSaving, setFeaturedSaving] = useState(false);
+  const [pendingFeatured, setPendingFeatured] = useState([]); // array of product objects
+
+  const openCreatorModal = (c) => {
+    setSelectedCreator(c);
+    setFeaturedTab('view');
+    setProductSearch('');
+    setActionError('');
+    // Seed pending from existing featuredProducts on creator
+    setPendingFeatured(Array.isArray(c.featuredProducts) ? c.featuredProducts : []);
+  };
+
+  const fetchAllProducts = async () => {
+    if (allProducts.length > 0) return; // cached
+    try {
+      setProductsLoading(true);
+      const res = await api.get('/products', { params: { limit: 100, page: 1 } });
+      setAllProducts(res.data?.data?.products || res.data?.data || []);
+    } catch (err) {
+      console.error('Failed to load products:', err.message);
+    } finally {
+      setProductsLoading(false);
+    }
+  };
+
+  const handleSaveFeatured = async () => {
+    if (!selectedCreator) return;
+    try {
+      setFeaturedSaving(true);
+      const ids = pendingFeatured.map((p) => p._id);
+      await api.patch(`/creators/admin/${selectedCreator._id}/featured-products`, { productIds: ids });
+      setSelectedCreator((prev) => ({ ...prev, featuredProducts: pendingFeatured }));
+      setFeaturedTab('view');
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to save featured products');
+    } finally {
+      setFeaturedSaving(false);
+    }
+  };
+
+  const togglePending = (product) => {
+    setPendingFeatured((prev) => {
+      const exists = prev.some((p) => p._id === product._id);
+      return exists ? prev.filter((p) => p._id !== product._id) : [...prev, product];
+    });
+  };
 
   // Selected Payout processing modal
   const [selectedPayout, setSelectedPayout] = useState(null);
@@ -247,7 +302,7 @@ export default function CreatorsListPage() {
                       </td>
                       <td className="py-3 px-3 text-right">
                         <button
-                          onClick={() => setSelectedCreator(c)}
+                          onClick={() => openCreatorModal(c)}
                           className="rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 px-3 py-1 text-[11px] font-bold uppercase transition"
                         >
                           Manage
@@ -349,7 +404,7 @@ export default function CreatorsListPage() {
       {/* Creator Detail / Review Modal */}
       {selectedCreator && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="max-w-xl w-full rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl space-y-5">
+          <div className="max-w-xl w-full max-h-[90vh] overflow-y-auto rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl space-y-5">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <h3 className="text-base font-bold text-slate-900">Creator Application &amp; Settings</h3>
@@ -421,6 +476,118 @@ export default function CreatorsListPage() {
                   className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-800"
                 />
               </div>
+            </div>
+
+            {/* Pinned Featured Drops */}
+            <div className="pt-3 border-t border-slate-100 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <div>
+                  <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
+                    <Star className="h-3.5 w-3.5 text-amber-500" />
+                    Pinned Featured Drops ({pendingFeatured.length})
+                  </span>
+                  <p className="text-[10px] text-slate-400">
+                    Highlighted at the top of this creator&apos;s Studio above the general catalog.
+                  </p>
+                </div>
+                {featuredTab === 'view' ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFeaturedTab('add');
+                      fetchAllProducts();
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 px-2.5 py-1.5 text-[11px] font-bold transition"
+                  >
+                    <PackagePlus className="h-3.5 w-3.5" />
+                    {pendingFeatured.length > 0 ? 'Edit Drops' : 'Pin Drops'}
+                  </button>
+                ) : (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPendingFeatured(Array.isArray(selectedCreator.featuredProducts) ? selectedCreator.featuredProducts : []);
+                        setFeaturedTab('view');
+                      }}
+                      className="rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-50"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={featuredSaving}
+                      onClick={async () => {
+                        await handleSaveFeatured();
+                        fetchCreators();
+                      }}
+                      className="rounded-lg bg-slate-900 hover:bg-black text-white px-3 py-1 text-[11px] font-bold transition disabled:opacity-50"
+                    >
+                      {featuredSaving ? 'Saving...' : 'Save Drops'}
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {featuredTab === 'view' ? (
+                pendingFeatured.length === 0 ? (
+                  <p className="text-[11px] text-slate-400 italic">
+                    No specific drops pinned. Creator sees the default trending catalog.
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap gap-1.5">
+                    {pendingFeatured.map((p) => (
+                      <span
+                        key={p._id}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700"
+                      >
+                        {p.name}
+                        <span className="text-slate-400">₹{p.price}</span>
+                      </span>
+                    ))}
+                  </div>
+                )
+              ) : (
+                <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                  <div className="relative">
+                    <Search className="h-3.5 w-3.5 absolute left-2.5 top-2.5 text-slate-400" />
+                    <input
+                      type="text"
+                      value={productSearch}
+                      onChange={(e) => setProductSearch(e.target.value)}
+                      placeholder="Search products to pin..."
+                      className="w-full rounded-lg border border-slate-200 bg-white pl-8 pr-3 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-slate-900"
+                    />
+                  </div>
+                  <div className="max-h-40 overflow-y-auto divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
+                    {productsLoading ? (
+                      <p className="p-3 text-center text-[11px] text-slate-400">Loading products...</p>
+                    ) : (
+                      allProducts
+                        .filter((p) => !productSearch || p.name?.toLowerCase().includes(productSearch.toLowerCase()))
+                        .map((p) => {
+                          const isPinned = pendingFeatured.some((item) => item._id === p._id);
+                          return (
+                            <button
+                              key={p._id}
+                              type="button"
+                              onClick={() => togglePending(p)}
+                              className={`w-full flex items-center justify-between px-3 py-2 text-left text-xs transition ${
+                                isPinned ? 'bg-amber-50/70 font-semibold text-slate-900' : 'hover:bg-slate-50 text-slate-700'
+                              }`}
+                            >
+                              <span className="truncate pr-2">{p.name}</span>
+                              <span className="flex items-center gap-2 shrink-0">
+                                <span className="text-[11px] text-slate-400">₹{p.price}</span>
+                                {isPinned && <Check className="h-3.5 w-3.5 text-amber-600" />}
+                              </span>
+                            </button>
+                          );
+                        })
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Action Buttons */}

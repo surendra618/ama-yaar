@@ -59,7 +59,6 @@ export const router = createBrowserRouter([
       // Creator & Affiliate Program Routes
       { path: '/pages/creators', element: <CreatorLandingPage /> },
       { path: '/creators', element: <CreatorLandingPage /> },
-      { path: '/pages/creator-application', element: <CreatorApplicationPage /> },
       { path: '/creator/dashboard', element: <CreatorDashboardPage /> },
       { path: '/creator/login', element: <CreatorLoginPage /> },
       { path: '/creator-login', element: <CreatorLoginPage /> },
@@ -87,6 +86,10 @@ export const router = createBrowserRouter([
         ],
       },
     ],
+  },
+  {
+    path: '/pages/creator-application',
+    element: <CreatorApplicationPage />,
   },
   {
     element: <AuthLayout />,

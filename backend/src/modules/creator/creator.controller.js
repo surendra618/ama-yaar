@@ -2,8 +2,13 @@ const asyncHandler = require('../../utils/asyncHandler');
 const ApiResponse = require('../../utils/ApiResponse');
 const service = require('./creator.service');
 
+const checkAvailability = asyncHandler(async (req, res) => {
+  const data = await service.checkCreatorAvailability(req.body || {});
+  res.status(200).json(new ApiResponse(200, data));
+});
+
 const apply = asyncHandler(async (req, res) => {
-  const userId = req.user.id || req.user._id;
+  const userId = req.user?.id || req.user?._id || null;
   const data = await service.applyCreator({
     userId,
     payload: req.body,
@@ -67,7 +72,14 @@ const processPayoutAdmin = asyncHandler(async (req, res) => {
   res.status(200).json(new ApiResponse(200, data, 'Payout processed'));
 });
 
+const updateFeaturedProductsAdmin = asyncHandler(async (req, res) => {
+  // body: { productIds: ['id1', 'id2', ...] }
+  const data = await service.updateFeaturedProductsAdmin(req.params.id, req.body.productIds || []);
+  res.status(200).json(new ApiResponse(200, data, 'Featured products updated'));
+});
+
 module.exports = {
+  checkAvailability,
   apply,
   getProfile,
   getDashboard,
@@ -78,4 +90,5 @@ module.exports = {
   updateStatusAdmin,
   listPayoutsAdmin,
   processPayoutAdmin,
+  updateFeaturedProductsAdmin,
 };

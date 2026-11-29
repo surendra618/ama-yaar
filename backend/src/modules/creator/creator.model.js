@@ -64,6 +64,14 @@ const creatorSchema = new mongoose.Schema(
       upiId: { type: String },
     },
 
+    // Admin-pinned featured products (Pro/Elite gets exclusive drop previews)
+    featuredProducts: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Product',
+      },
+    ],
+
     // Aggregated Metrics
     metrics: {
       clicks: { type: Number, default: 0 },
