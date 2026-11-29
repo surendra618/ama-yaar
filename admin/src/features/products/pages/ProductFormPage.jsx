@@ -446,6 +446,7 @@ export default function ProductFormPage() {
               name: c.name.trim(),
               hex: c.hex || '#000000',
               images: Array.isArray(c.images) ? c.images.filter(Boolean) : [],
+              ...(c.price !== undefined && c.price !== '' && Number(c.price) > 0 ? { price: Number(c.price) } : {}),
               ...(c.stock !== undefined && c.stock !== '' ? { stock: Number(c.stock) } : {}),
             }))
         : [],
@@ -1002,6 +1003,22 @@ export default function ProductFormPage() {
                           placeholder="Colour Name (e.g. Washed Black)"
                           className="flex-1 min-w-[140px] rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-900 focus:border-black focus:outline-none"
                         />
+                        <div className="relative w-28 shrink-0">
+                          <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[11px] font-bold text-slate-400">₹</span>
+                          <input
+                            type="number"
+                            min="0"
+                            value={col.price ?? ''}
+                            onChange={(e) => {
+                              const updated = [...form.colorOptions];
+                              updated[cIdx] = { ...updated[cIdx], price: e.target.value === '' ? '' : Number(e.target.value) };
+                              setForm((f) => ({ ...f, colorOptions: updated }));
+                            }}
+                            placeholder={form.price ? String(form.price) : 'Price'}
+                            title="Optional colour-specific selling price (leave blank to use default product price)"
+                            className="w-full rounded-lg border border-slate-300 bg-white pl-6 pr-2 py-1.5 text-xs font-bold text-slate-900 focus:border-black focus:outline-none"
+                          />
+                        </div>
                         <label className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-50 cursor-pointer shrink-0">
                           <Upload className="h-3.5 w-3.5" />
                           <span>Upload Colour Image(s)</span>

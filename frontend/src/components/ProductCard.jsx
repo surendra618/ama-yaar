@@ -45,12 +45,19 @@ export default function ProductCard({ product }) {
   const displayImageIndex = isHovered && images.length > 1 && activeImgIndex === 0 ? 1 : (activeImgIndex % images.length);
   const currentImage = images[displayImageIndex];
 
+  const activeColor = selectedColorIdx !== null ? colorOptions[selectedColorIdx] : null;
+  const activePrice =
+    activeColor && activeColor.price !== undefined && activeColor.price !== null && Number(activeColor.price) > 0
+      ? Number(activeColor.price)
+      : Number(product.price || 0);
+
   // Calculate discount percentage
-  const discountPercent = product.discount > 0
-    ? product.discount
-    : (product.mrp && product.mrp > product.price)
-      ? Math.round(((product.mrp - product.price) / product.mrp) * 100)
-      : 15;
+  const discountPercent =
+    product.mrp && product.mrp > activePrice
+      ? Math.round(((product.mrp - activePrice) / product.mrp) * 100)
+      : product.discount > 0
+        ? product.discount
+        : 15;
 
   const handleAddToCart = (e) => {
     e.preventDefault();
@@ -198,18 +205,18 @@ export default function ProductCard({ product }) {
 
         {/* Price Row: Rs. 2,199.00 (strikethrough)  Rs. 1,999.00 (red) */}
         <div className="mt-1 flex items-baseline gap-2 flex-wrap">
-          {product.mrp && product.mrp > product.price ? (
+          {product.mrp && product.mrp > activePrice ? (
             <>
               <span className="text-[11px] sm:text-xs text-neutral-400 line-through font-normal">
                 Rs.{product.mrp?.toLocaleString('en-IN')}.00
               </span>
               <span className="text-xs sm:text-[13.5px] font-bold text-[#e62020]">
-                Rs.{product.price?.toLocaleString('en-IN')}.00
+                Rs.{activePrice.toLocaleString('en-IN')}.00
               </span>
             </>
           ) : (
             <span className="text-xs sm:text-[13.5px] font-bold text-neutral-900">
-              Rs.{product.price?.toLocaleString('en-IN')}.00
+              Rs.{activePrice.toLocaleString('en-IN')}.00
             </span>
           )}
         </div>

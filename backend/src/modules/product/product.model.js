@@ -32,6 +32,7 @@ const productSchema = new mongoose.Schema(
         name: { type: String, trim: true, required: true },
         hex: { type: String, trim: true, default: '#000000' },
         images: [{ type: String }],
+        price: { type: Number },
         stock: { type: Number },
       },
     ],

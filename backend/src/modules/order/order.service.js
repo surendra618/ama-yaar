@@ -176,7 +176,11 @@ async function createOrder(userId, payload) {
       }
 
       const finalProductId = product?._id || (isValidObjectId ? new mongoose.Types.ObjectId(rawProdId) : new mongoose.Types.ObjectId());
-      const price = Number(item.price || product?.price || 0);
+      const matchedColor = item.variant?.color && Array.isArray(product?.colorOptions)
+        ? product.colorOptions.find((c) => c?.name && String(c.name).trim().toLowerCase() === String(item.variant.color).trim().toLowerCase())
+        : null;
+      const resolvedProductPrice = matchedColor?.price > 0 ? Number(matchedColor.price) : product?.price;
+      const price = Number(item.price || resolvedProductPrice || 0);
       const mrp = Number(item.mrp || product?.mrp || price);
       const qty = Number(item.quantity || 1);
       subtotal += price * qty;

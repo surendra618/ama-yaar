@@ -4,6 +4,19 @@ const Coupon = require('../coupon/coupon.model');
 const ApiError = require('../../utils/ApiError');
 const settingService = require('../setting/setting.service');
 
+function resolveItemPrice(product, variant = {}) {
+  if (!product) return 0;
+  if (variant?.color && Array.isArray(product.colorOptions) && product.colorOptions.length > 0) {
+    const matchedColor = product.colorOptions.find(
+      (c) => c && c.name && String(c.name).trim().toLowerCase() === String(variant.color).trim().toLowerCase()
+    );
+    if (matchedColor && matchedColor.price !== undefined && matchedColor.price !== null && Number(matchedColor.price) > 0) {
+      return Number(matchedColor.price);
+    }
+  }
+  return Number(product.price) || 0;
+}
+
 function getAvailableStock(product, variant = {}) {
   if (!product) return 0;
   if (variant && (variant.size || variant.color) && Array.isArray(product.variants) && product.variants.length > 0) {
@@ -27,7 +40,7 @@ async function calculateSummary(cart, customSettings) {
     .filter((item) => item.product) // filter out any deleted products
     .map((item) => {
       const p = item.product;
-      const price = item.price || p.price;
+      const price = item.price || resolveItemPrice(p, item.variant);
       const mrp = p.mrp || price;
       const availableStock = getAvailableStock(p, item.variant);
       const itemSubtotal = price * item.quantity;
@@ -170,7 +183,7 @@ async function addItem(userId, { productId, quantity = 1, variant = {} }) {
       );
     }
     cart.items[existingIndex].quantity = newTotalQty;
-    cart.items[existingIndex].price = product.price;
+    cart.items[existingIndex].price = resolveItemPrice(product, variant);
   } else {
     if (requestedQty > maxStock) {
       throw new ApiError(
@@ -182,7 +195,7 @@ async function addItem(userId, { productId, quantity = 1, variant = {} }) {
       product: productId,
       variant,
       quantity: requestedQty,
-      price: product.price,
+      price: resolveItemPrice(product, variant),
     });
   }
 

@@ -294,6 +294,14 @@ export default function ProductDetailsPage() {
     ? product.colorOptions.filter((c) => c && c.name)
     : [];
   const activeColorObj = colorOptions.find((c) => c.name === selectedColor);
+  const activePrice =
+    activeColorObj && activeColorObj.price !== undefined && activeColorObj.price !== null && Number(activeColorObj.price) > 0
+      ? Number(activeColorObj.price)
+      : Number(product?.price || 0);
+  const activeDiscount =
+    product?.mrp && Number(product.mrp) > activePrice
+      ? Math.round(((Number(product.mrp) - activePrice) / Number(product.mrp)) * 100)
+      : Number(product?.discount || 0);
   const colorSpecificImages =
     activeColorObj && Array.isArray(activeColorObj.images) && activeColorObj.images.length > 0
       ? activeColorObj.images
@@ -725,16 +733,16 @@ export default function ProductDetailsPage() {
             {/* Price & MRP Row */}
             <div className="mt-2.5 flex items-baseline gap-2.5 flex-wrap">
               <span className="text-xl sm:text-2xl font-black text-neutral-900 tracking-tight">
-                ₹{Number(product.price || 0).toLocaleString("en-IN")}
+                ₹{activePrice.toLocaleString("en-IN")}
               </span>
-              {product.mrp && Number(product.mrp) > Number(product.price) && (
+              {product.mrp && Number(product.mrp) > activePrice && (
                 <span className="text-sm text-neutral-400 line-through font-normal">
                   ₹{Number(product.mrp).toLocaleString("en-IN")}
                 </span>
               )}
-              {product.mrp && Number(product.mrp) > Number(product.price) && (
+              {product.mrp && Number(product.mrp) > activePrice && (
                 <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-sm">
-                  {product.discount || Math.round(((Number(product.mrp) - Number(product.price)) / Number(product.mrp)) * 100)}% OFF
+                  {activeDiscount}% OFF
                 </span>
               )}
             </div>
@@ -920,9 +928,9 @@ export default function ProductDetailsPage() {
               )}
 
               {/* Discount pill matching user screenshot */}
-              {!isHoveringZoom && !isMobileZoomed && product.discount > 0 && (
+              {!isHoveringZoom && !isMobileZoomed && activeDiscount > 0 && (
                 <span className="absolute top-3 left-3 z-10 rounded-xs bg-black px-2.5 py-1 text-[11px] font-bold text-white uppercase tracking-wider">
-                  {product.discount}% OFF
+                  {activeDiscount}% OFF
                 </span>
               )}
 
@@ -1121,7 +1129,7 @@ export default function ProductDetailsPage() {
                   ) : (
                     <>
                       <Zap className="h-3.5 w-3.5 fill-amber-400 text-amber-400 group-hover:scale-110 transition-transform" />
-                      <span>BUY NOW — ₹{product.price?.toLocaleString("en-IN") || "3,299"}</span>
+                      <span>BUY NOW — ₹{activePrice.toLocaleString("en-IN")}</span>
                     </>
                   )}
                 </button>
