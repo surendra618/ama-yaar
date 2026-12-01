@@ -10,7 +10,10 @@ const upload = multer({
   storage,
   limits: { fileSize: 50 * 1024 * 1024 }, // 50MB limit
   fileFilter: (req, file, cb) => {
-    if (file.mimetype.startsWith('image/') || file.mimetype.startsWith('video/')) {
+    const mime = file.mimetype || '';
+    const isMediaMime = mime.startsWith('image/') || mime.startsWith('video/');
+    const isMediaExt = /\.(jpe?g|png|webp|gif|heic|heif|avif|mp4|mov|webm|m4v)$/i.test(file.originalname || '');
+    if (isMediaMime || ((mime === '' || mime === 'application/octet-stream') && isMediaExt)) {
       cb(null, true);
     } else {
       cb(new ApiError(400, 'Only image and video files are allowed'), false);

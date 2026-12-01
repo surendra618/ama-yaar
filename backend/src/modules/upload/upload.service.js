@@ -36,19 +36,11 @@ async function uploadMediaFile(file) {
     }
   }
 
-  // Fallback: Save locally to public/uploads or /tmp in serverless
+  // Fallback: Save locally to public/uploads (skip /tmp in serverless since it's ephemeral and not served)
   try {
-    let uploadDir = path.join(__dirname, '../../../public/uploads');
-    try {
-      if (!fs.existsSync(uploadDir)) {
-        fs.mkdirSync(uploadDir, { recursive: true });
-      }
-    } catch (dirErr) {
-      // In serverless environments like Vercel, root is read-only so use /tmp
-      uploadDir = '/tmp/uploads';
-      if (!fs.existsSync(uploadDir)) {
-        fs.mkdirSync(uploadDir, { recursive: true });
-      }
+    const uploadDir = path.join(__dirname, '../../../public/uploads');
+    if (!fs.existsSync(uploadDir)) {
+      fs.mkdirSync(uploadDir, { recursive: true });
     }
 
     const prefix = isVideo ? 'video' : 'img';
@@ -63,7 +55,8 @@ async function uploadMediaFile(file) {
       filename,
     };
   } catch (fsWriteErr) {
-    // If local disk writing fails completely, return inline base64 data URI so user data is never lost
+    // In serverless environments (e.g., Vercel) where disk is read-only,
+    // return an inline base64 data URI so the uploaded media renders reliably.
     const mime = file.mimetype || (isVideo ? 'video/mp4' : 'image/jpeg');
     const dataUrl = `data:${mime};base64,${file.buffer.toString('base64')}`;
     return {

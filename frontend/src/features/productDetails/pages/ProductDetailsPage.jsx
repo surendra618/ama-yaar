@@ -178,6 +178,59 @@ export default function ProductDetailsPage() {
     setReviewModalOpen(true);
   };
 
+  const compressImageFile = (file, maxDim = 1400, quality = 0.82) =>
+    new Promise((resolve) => {
+      if (!file || !file.type.startsWith("image/") || file.type === "image/gif") {
+        resolve(file);
+        return;
+      }
+      const objectUrl = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        URL.revokeObjectURL(objectUrl);
+        let { width, height } = img;
+        if (width <= maxDim && height <= maxDim && file.size <= 1.5 * 1024 * 1024) {
+          resolve(file);
+          return;
+        }
+        if (width > maxDim || height > maxDim) {
+          if (width >= height) {
+            height = Math.round((height * maxDim) / width);
+            width = maxDim;
+          } else {
+            width = Math.round((width * maxDim) / height);
+            height = maxDim;
+          }
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          resolve(file);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        canvas.toBlob(
+          (blob) => {
+            if (!blob) {
+              resolve(file);
+              return;
+            }
+            const baseName = (file.name || "photo").replace(/\.[^.]+$/, "");
+            resolve(new File([blob], `${baseName}.jpg`, { type: "image/jpeg" }));
+          },
+          "image/jpeg",
+          quality
+        );
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(objectUrl);
+        resolve(file);
+      };
+      img.src = objectUrl;
+    });
+
   const handleUploadReviewMedia = async (e, mediaType) => {
     const files = Array.from(e.target.files || []);
     if (!files.length) return;
@@ -201,24 +254,28 @@ export default function ProductDetailsPage() {
           continue;
         }
 
+        const fileToUpload = isVid ? file : await compressImageFile(file);
         const formData = new FormData();
-        formData.append("file", file);
+        formData.append("file", fileToUpload);
 
-        const res = await api.post("/uploads/single", formData, {
-          headers: { "Content-Type": "multipart/form-data" },
-        });
+        const res = await api.post("/uploads/single", formData);
 
         const uploadedUrl = res.data?.data?.url;
-        if (uploadedUrl) {
-          if (isVid) {
-            setReviewVideos((prev) => [...prev, uploadedUrl]);
-          } else {
-            setReviewImages((prev) => [...prev, uploadedUrl]);
-          }
+        if (!uploadedUrl) {
+          throw new Error("Upload succeeded but no media URL was returned.");
+        }
+        if (isVid) {
+          setReviewVideos((prev) => [...prev, uploadedUrl]);
+        } else {
+          setReviewImages((prev) => [...prev, uploadedUrl]);
         }
       }
     } catch (err) {
-      setUploadMediaError(err.response?.data?.message || err.message || "Failed to upload file. Please try again.");
+      if (err.response?.status === 413) {
+        setUploadMediaError("File is too large for upload. Please choose a smaller photo or video.");
+      } else {
+        setUploadMediaError(err.response?.data?.message || err.message || "Failed to upload file. Please try again.");
+      }
     } finally {
       setUploadingMedia(false);
       if (e.target) e.target.value = "";
@@ -1849,14 +1906,14 @@ export default function ProductDetailsPage() {
                     type="file"
                     accept="image/*"
                     multiple
-                    className="hidden"
+                    className="sr-only"
                     onChange={(e) => handleUploadReviewMedia(e, 'image')}
                   />
                   <input
                     ref={videoInputRef}
                     type="file"
                     accept="video/*"
-                    className="hidden"
+                    className="sr-only"
                     onChange={(e) => handleUploadReviewMedia(e, 'video')}
                   />
 
