@@ -100,6 +100,7 @@ async function list(query = {}) {
       minRating,
       minDiscount,
       inStock,
+      stockStatus,
       isFeatured,
       isTrending,
       isBestSeller,
@@ -107,8 +108,10 @@ async function list(query = {}) {
       sort = 'newest',
       page = 1,
       limit = 12,
+      isActive,
       activeOnly,
       includeInactive = 'false',
+      includeCounts = 'false',
     } = query;
 
     const filter = {};
@@ -119,7 +122,11 @@ async function list(query = {}) {
       activeOnly === 'true' ||
       (activeOnly !== 'false' && includeInactive !== 'true');
 
-    if (shouldFilterActive) {
+    if (isActive === 'true' || isActive === true) {
+      filter.isActive = true;
+    } else if (isActive === 'false' || isActive === false) {
+      filter.isActive = false;
+    } else if (shouldFilterActive) {
       filter.isActive = true;
     }
 
@@ -170,7 +177,11 @@ async function list(query = {}) {
 
     if (minRating) filter.rating = { $gte: Number(minRating) };
     if (minDiscount) filter.discount = { $gte: Number(minDiscount) };
-    if (inStock === 'true' || inStock === true) filter.stock = { $gt: 0 };
+    if (stockStatus === 'in_stock') filter.stock = { $gt: 0 };
+    else if (stockStatus === 'low_stock') filter.stock = { $gt: 0, $lte: 10 };
+    else if (stockStatus === 'out_of_stock') filter.stock = { $lte: 0 };
+    else if (inStock === 'true' || inStock === true) filter.stock = { $gt: 0 };
+    else if (inStock === 'false' || inStock === false) filter.stock = { $lte: 0 };
 
     if (isFeatured === 'true' || isFeatured === true) filter.isFeatured = true;
     if (isTrending === 'true' || isTrending === true) filter.isTrending = true;
@@ -182,6 +193,8 @@ async function list(query = {}) {
     else if (sort === 'price-desc') sortOption = { price: -1, _id: -1 };
     else if (sort === 'rating-desc') sortOption = { rating: -1, numReviews: -1, _id: -1 };
     else if (sort === 'discount-desc') sortOption = { discount: -1, _id: -1 };
+    else if (sort === 'stock-asc') sortOption = { stock: 1, _id: -1 };
+    else if (sort === 'stock-desc') sortOption = { stock: -1, _id: -1 };
     else if (sort === 'oldest') sortOption = { createdAt: 1, _id: 1 };
 
     const pageNum = Math.max(1, Number(page));
@@ -208,8 +221,21 @@ async function list(query = {}) {
       inStock
     );
 
+    let counts = undefined;
+    if (includeCounts === 'true') {
+      const [all, active, inactive, lowStock, outOfStock] = await Promise.all([
+        Product.countDocuments({}),
+        Product.countDocuments({ isActive: true }),
+        Product.countDocuments({ isActive: false }),
+        Product.countDocuments({ stock: { $gt: 0, $lte: 10 } }),
+        Product.countDocuments({ stock: { $lte: 0 } }),
+      ]);
+      counts = { all, active, inactive, lowStock, outOfStock };
+    }
+
     return {
       products,
+      ...(counts ? { counts } : {}),
       pagination: {
         page: pageNum,
         limit: limitNum,

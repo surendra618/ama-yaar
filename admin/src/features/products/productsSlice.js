@@ -61,6 +61,7 @@ const productsSlice = createSlice({
   name: 'products',
   initialState: {
     items: [],
+    counts: null,
     pagination: { page: 1, limit: 20, total: 0, pages: 1 },
     categories: [],
     current: null,
@@ -81,6 +82,7 @@ const productsSlice = createSlice({
       .addCase(fetchProducts.fulfilled, (state, action) => {
         state.status = 'succeeded';
         state.items = action.payload.products;
+        if (action.payload.counts) state.counts = action.payload.counts;
         state.pagination = action.payload.pagination;
       })
       .addCase(fetchProducts.rejected, (state, action) => {
