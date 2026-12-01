@@ -177,12 +177,12 @@ async function list(query = {}) {
     if (isBestSeller === 'true' || isBestSeller === true) filter.isBestSeller = true;
     if (isNewArrival === 'true' || isNewArrival === true) filter.isNewArrival = true;
 
-    let sortOption = { createdAt: -1 };
-    if (sort === 'price-asc') sortOption = { price: 1 };
-    else if (sort === 'price-desc') sortOption = { price: -1 };
-    else if (sort === 'rating-desc') sortOption = { rating: -1, numReviews: -1 };
-    else if (sort === 'discount-desc') sortOption = { discount: -1 };
-    else if (sort === 'oldest') sortOption = { createdAt: 1 };
+    let sortOption = { isFeatured: -1, createdAt: -1, _id: -1 };
+    if (sort === 'price-asc') sortOption = { price: 1, _id: -1 };
+    else if (sort === 'price-desc') sortOption = { price: -1, _id: -1 };
+    else if (sort === 'rating-desc') sortOption = { rating: -1, numReviews: -1, _id: -1 };
+    else if (sort === 'discount-desc') sortOption = { discount: -1, _id: -1 };
+    else if (sort === 'oldest') sortOption = { createdAt: 1, _id: 1 };
 
     const pageNum = Math.max(1, Number(page));
     const limitNum = Math.max(1, Number(limit));
