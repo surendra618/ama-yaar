@@ -35,6 +35,7 @@ import UploadProgress from '../../../components/UploadProgress';
 import { fileDropProps, isImageFile } from '../../../lib/fileDrop';
 import getMediaUrl from '../../../utils/mediaUrl';
 import SizeChartPreviewModal from '../components/SizeChartPreviewModal';
+import CustomerProductPreview from '../components/CustomerProductPreview';
 
 async function compressImageFile(file) {
   if (!file.type.startsWith('image/') || file.type === 'image/gif') return file;
@@ -85,6 +86,8 @@ const emptyForm = {
   stylingTip: '',
   exchangePolicy: '',
   exchangeDays: 7,
+  gstTreatment: 'slab',
+  gstRate: 0,
   modelInfo: '',
   sizeChartType: 'default',
   sizeChartImage: '',
@@ -129,6 +132,7 @@ export default function ProductFormPage() {
   const [storefrontActiveTab, setStorefrontActiveTab] = useState('description'); // 'description' | 'details' | 'exchange'
   const [isSizeModalPreviewOpen, setIsSizeModalPreviewOpen] = useState(false);
   const [section5PreviewUnit, setSection5PreviewUnit] = useState('in'); // 'in' | 'cm'
+  const [customerPreviewOpen, setCustomerPreviewOpen] = useState(false);
 
   // Collapsible section state (false = expanded, true = contracted/collapsed)
   // Start with only the first section open.
@@ -207,6 +211,8 @@ export default function ProductFormPage() {
         stylingTip: current.stylingTip || '',
         exchangePolicy: current.exchangePolicy || '',
         exchangeDays: current.exchangeDays ?? 7,
+        gstTreatment: current.gstTreatment || 'slab',
+        gstRate: current.gstRate ?? 0,
         modelInfo: current.modelInfo || '',
         sizeChartType: current.sizeChartType || 'default',
         sizeChartImage: current.sizeChartImage || '',
@@ -483,6 +489,8 @@ export default function ProductFormPage() {
             }))
         : [],
       exchangeDays: form.exchangeDays ? Number(form.exchangeDays) : 7,
+      gstTreatment: ['exempt', 'fixed', 'slab'].includes(form.gstTreatment) ? form.gstTreatment : 'slab',
+      gstRate: Number(form.gstRate) || 0,
       customSizeChart: Array.isArray(form.customSizeChart)
         ? form.customSizeChart
             .filter((r) => r.size && r.size.trim())
@@ -535,6 +543,13 @@ export default function ProductFormPage() {
         </button>
 
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setCustomerPreviewOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-800 shadow-xs hover:bg-slate-50"
+          >
+            <Eye className="h-3.5 w-3.5" /> Customer view
+          </button>
           <span
             className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-bold ${form.isActive
               ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
@@ -814,6 +829,40 @@ export default function ProductFormPage() {
                   className="w-full rounded-md border border-slate-300 px-3.5 py-2 text-xs font-bold text-slate-900 focus:border-black focus:outline-none"
                 />
               </div>
+            </div>
+
+            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">GST</label>
+                <select
+                  name="gstTreatment"
+                  value={form.gstTreatment || 'slab'}
+                  onChange={handleChange}
+                  className="w-full rounded-md border border-slate-300 px-3.5 py-2 text-xs font-bold text-slate-900 focus:border-black focus:outline-none"
+                >
+                  <option value="slab">Apparel slab (by price per piece)</option>
+                  <option value="exempt">Exempt — no GST</option>
+                  <option value="fixed">Fixed rate</option>
+                </select>
+                <p className="text-[10px] text-slate-500 mt-1">
+                  Slab uses the store rates on the selling price of one piece. Exempt goods are not taxed.
+                </p>
+              </div>
+              {form.gstTreatment === 'fixed' && (
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">GST rate %</label>
+                  <input
+                    type="number"
+                    name="gstRate"
+                    min="0"
+                    max="100"
+                    step="0.1"
+                    value={form.gstRate}
+                    onChange={handleChange}
+                    className="w-full rounded-md border border-slate-300 px-3.5 py-2 text-xs font-bold text-slate-900 focus:border-black focus:outline-none"
+                  />
+                </div>
+              )}
             </div>
 
             {/* Size Variants & Inventory Manager */}
@@ -2366,6 +2415,13 @@ export default function ProductFormPage() {
                   <span>Size Chart</span>
                 </button>
               </div>
+              <button
+                type="button"
+                onClick={() => setCustomerPreviewOpen(true)}
+                className="inline-flex items-center gap-1 rounded-md bg-black px-2 py-1 text-[10px] font-bold text-white shrink-0"
+              >
+                <Eye className="h-3 w-3" /> Full page
+              </button>
               <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 border border-slate-200 px-2 py-0.5 text-[10px] font-bold text-black shrink-0">
                 <Check className="h-3 w-3" /> Realtime
               </span>
@@ -2709,6 +2765,13 @@ export default function ProductFormPage() {
         onClose={() => setIsSizeModalPreviewOpen(false)}
         product={form}
         categories={categories}
+      />
+      <CustomerProductPreview
+        open={customerPreviewOpen}
+        onClose={() => setCustomerPreviewOpen(false)}
+        product={form}
+        categoryName={categories.find((category) => category._id === form.category)?.name || ''}
+        related={current?.related || []}
       />
     </div>
   );

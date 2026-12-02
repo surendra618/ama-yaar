@@ -23,6 +23,7 @@ router.patch('/admin/:id/status', authenticate, role('admin', 'superadmin'), con
 router.patch('/admin/:id/settings', authenticate, role('admin', 'superadmin'), controller.updateSettingsAdmin);
 router.post('/admin/:id/reissue-coupon', authenticate, role('admin', 'superadmin'), controller.reissueCouponAdmin);
 router.patch('/admin/:id/featured-products', authenticate, role('admin', 'superadmin'), controller.updateFeaturedProductsAdmin);
+router.get('/admin/:id/product-stats', authenticate, role('admin', 'superadmin'), controller.productStatsAdmin);
 router.get('/admin/payouts', authenticate, role('admin', 'superadmin'), controller.listPayoutsAdmin);
 router.patch('/admin/payouts/:id', authenticate, role('admin', 'superadmin'), controller.processPayoutAdmin);
 

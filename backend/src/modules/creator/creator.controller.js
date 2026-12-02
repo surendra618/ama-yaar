@@ -74,8 +74,8 @@ const updateSettingsAdmin = asyncHandler(async (req, res) => {
 });
 
 const reissueCouponAdmin = asyncHandler(async (req, res) => {
-  const data = await service.fulfillCouponRequestAdmin(req.params.id);
-  res.status(200).json(new ApiResponse(200, data, 'Coupon reissued'));
+  const data = await service.fulfillCouponRequestAdmin(req.params.id, req.body || {});
+  res.status(200).json(new ApiResponse(200, data, 'New coupon issued'));
 });
 
 const listPayoutsAdmin = asyncHandler(async (req, res) => {
@@ -94,6 +94,11 @@ const updateFeaturedProductsAdmin = asyncHandler(async (req, res) => {
   res.status(200).json(new ApiResponse(200, data, 'Featured products updated'));
 });
 
+const productStatsAdmin = asyncHandler(async (req, res) => {
+  const data = await service.getCreatorProductStatsAdmin(req.params.id);
+  res.status(200).json(new ApiResponse(200, data));
+});
+
 module.exports = {
   checkAvailability,
   apply,
@@ -110,4 +115,5 @@ module.exports = {
   listPayoutsAdmin,
   processPayoutAdmin,
   updateFeaturedProductsAdmin,
+  productStatsAdmin,
 };

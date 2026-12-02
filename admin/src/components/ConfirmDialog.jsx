@@ -14,7 +14,11 @@ export default function ConfirmDialog({
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl">
+      <div
+        className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl"
+        style={{ animation: 'ay-popup-in 280ms cubic-bezier(0.16, 1, 0.3, 1) both' }}
+      >
+        <style>{`@keyframes ay-popup-in { 0% { opacity: 0; transform: translateY(10px) scale(0.94); } 100% { opacity: 1; transform: translateY(0) scale(1); } }`}</style>
         <div className="flex items-start justify-between">
           <div
             className={`flex h-10 w-10 items-center justify-center rounded-full ${

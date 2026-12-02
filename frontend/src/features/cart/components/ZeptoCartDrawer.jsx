@@ -542,9 +542,16 @@ export default function ZeptoCartDrawer() {
                     </div>
 
                     <div className="flex justify-between text-neutral-600 font-medium">
-                      <span>GST (5%)</span>
+                      <span>{summary.gstLabel || 'GST'}</span>
                       <span>₹{summary.tax || 0}</span>
                     </div>
+
+                    {summary.platformFee > 0 && (
+                      <div className="flex justify-between text-neutral-600 font-medium">
+                        <span>{summary.platformFeeLabel || 'Platform fee'}</span>
+                        <span>₹{summary.platformFee}</span>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

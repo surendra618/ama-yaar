@@ -12,6 +12,7 @@ import {
   RotateCcw,
   XCircle,
   FileText,
+  Download,
   Navigation,
   Copy,
   Check,
@@ -23,6 +24,8 @@ import {
 import api from '../../../lib/axios';
 import Loader from '../../../components/Loader';
 import { fetchOrderDetails, cancelOrder } from '../ordersSlice';
+import { downloadOrderReceipt } from '../downloadReceipt';
+import toast from '../../../utils/toast';
 
 const ORDER_STEPS = [
   { id: 'placed', label: 'Order Placed' },
@@ -142,6 +145,16 @@ export default function OrderDetailsPage() {
             </div>
 
             <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  downloadOrderReceipt(currentOrder);
+                  toast.success('Receipt downloaded');
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-4 py-2 text-xs font-black uppercase tracking-wider text-black hover:bg-neutral-50"
+              >
+                <Download className="h-3.5 w-3.5" /> Receipt
+              </button>
               {canCancel && (
                 <button
                   onClick={() => setCancelModal(true)}
@@ -339,6 +352,14 @@ export default function OrderDetailsPage() {
                       : (currentOrder.paymentInfo?.status || 'Pending')}
                   </span>
                 </div>
+                {currentOrder.platformFee > 0 && (
+                  <div className="flex justify-between">
+                    <span className="text-neutral-500 uppercase tracking-wider text-[10px] font-bold">
+                      {currentOrder.platformFeeLabel || 'Platform fee'}:
+                    </span>
+                    <span className="font-bold text-black">₹{currentOrder.platformFee?.toLocaleString('en-IN')}</span>
+                  </div>
+                )}
                 <div className="flex justify-between pt-2 border-t border-neutral-100 text-sm font-black text-black">
                   <span>Total Amount:</span>
                   <span className="text-black font-black">₹{currentOrder.total?.toLocaleString('en-IN')}</span>

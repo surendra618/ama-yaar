@@ -90,6 +90,31 @@ async function updateDeliverySettings(data = {}) {
   if (data.isFreeDeliveryEnabled !== undefined) update.isFreeDeliveryEnabled = Boolean(data.isFreeDeliveryEnabled);
   if (data.isDeliveryFeeActive !== undefined) update.isDeliveryFeeActive = Boolean(data.isDeliveryFeeActive);
   if (data.estimatedDeliveryDays !== undefined) update.estimatedDeliveryDays = String(data.estimatedDeliveryDays).trim();
+  if (data.platformFeeEnabled !== undefined) update.platformFeeEnabled = Boolean(data.platformFeeEnabled);
+  if (data.platformFeeType !== undefined) {
+    update.platformFeeType = data.platformFeeType === 'percent' ? 'percent' : 'flat';
+  }
+  if (data.platformFeeValue !== undefined) {
+    const value = Math.max(0, Number(data.platformFeeValue) || 0);
+    update.platformFeeValue = data.platformFeeType === 'percent' || update.platformFeeType === 'percent'
+      ? Math.min(100, value)
+      : value;
+  }
+  if (data.platformFeeLabel !== undefined) {
+    update.platformFeeLabel = String(data.platformFeeLabel).trim().slice(0, 40) || 'Platform fee';
+  }
+  if (data.gstEnabled !== undefined) update.gstEnabled = Boolean(data.gstEnabled);
+  if (data.gstPriceMode !== undefined) {
+    update.gstPriceMode = data.gstPriceMode === 'inclusive' ? 'inclusive' : 'exclusive';
+  }
+  if (data.gstin !== undefined) update.gstin = String(data.gstin).trim().toUpperCase().slice(0, 15);
+  if (data.gstLegalName !== undefined) update.gstLegalName = String(data.gstLegalName).trim().slice(0, 120);
+  if (data.gstStoreState !== undefined) update.gstStoreState = String(data.gstStoreState).trim().slice(0, 40);
+  if (data.gstSlabThreshold !== undefined) update.gstSlabThreshold = Math.max(0, Number(data.gstSlabThreshold) || 0);
+  if (data.gstRateUpto !== undefined) update.gstRateUpto = Math.min(100, Math.max(0, Number(data.gstRateUpto) || 0));
+  if (data.gstRateAbove !== undefined) update.gstRateAbove = Math.min(100, Math.max(0, Number(data.gstRateAbove) || 0));
+  if (data.gstOnDelivery !== undefined) update.gstOnDelivery = Boolean(data.gstOnDelivery);
+  if (data.gstOnPlatformFee !== undefined) update.gstOnPlatformFee = Boolean(data.gstOnPlatformFee);
 
   // 2. Exchange Policy & Charges
   if (data.exchangePolicyEnabled !== undefined) update.exchangePolicyEnabled = Boolean(data.exchangePolicyEnabled);
@@ -385,6 +410,19 @@ async function broadcastEmail({
   };
 }
 
+function computePlatformFee(settings, netAmount, itemCount = 1) {
+  const label = String(settings?.platformFeeLabel || 'Platform fee').trim() || 'Platform fee';
+  if (!itemCount || settings?.platformFeeEnabled !== true) {
+    return { amount: 0, label };
+  }
+  const value = Math.max(0, Number(settings.platformFeeValue) || 0);
+  const base = Math.max(0, Number(netAmount) || 0);
+  const amount = settings.platformFeeType === 'percent'
+    ? Math.round((base * Math.min(value, 100)) / 100)
+    : Math.round(value);
+  return { amount, label };
+}
+
 module.exports = {
   getDeliverySettings,
   updateDeliverySettings,
@@ -392,4 +430,5 @@ module.exports = {
   getEmailStats,
   sendTestEmail,
   broadcastEmail,
+  computePlatformFee,
 };

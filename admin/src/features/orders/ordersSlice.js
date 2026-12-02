@@ -35,6 +35,8 @@ const ordersSlice = createSlice({
   name: 'orders',
   initialState: {
     items: [],
+    kpis: { orders: 0, revenue: 0, avgOrderValue: 0, paid: 0, pendingPayment: 0, delivered: 0 },
+    overdueCount: 0,
     pagination: { page: 1, limit: 20, total: 0, pages: 1 },
     current: null,
     status: 'idle',
@@ -54,6 +56,8 @@ const ordersSlice = createSlice({
       .addCase(fetchOrders.fulfilled, (state, action) => {
         state.status = 'succeeded';
         state.items = action.payload.orders;
+        state.kpis = action.payload.kpis || state.kpis;
+        state.overdueCount = action.payload.overdueCount || 0;
         state.pagination = action.payload.pagination;
       })
       .addCase(fetchOrders.rejected, (state, action) => {

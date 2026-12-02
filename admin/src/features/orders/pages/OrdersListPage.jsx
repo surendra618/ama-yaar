@@ -1,12 +1,30 @@
 import { useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
-import { Search, Eye, Box } from 'lucide-react';
+import { Search, Eye, Box, ShoppingBag, IndianRupee, CreditCard, Receipt, Truck } from 'lucide-react';
 import { fetchOrders } from '../ordersSlice';
 import DataTable from '../../../components/DataTable';
 import Pagination from '../../../components/Pagination';
 import StatusBadge from '../../../components/StatusBadge';
+import StatCard from '../../dashboard/components/StatCard';
 import useSessionState from '../../../hooks/useSessionState';
+
+const PERIODS = [
+  { value: 'today', label: 'Today' },
+  { value: 'yesterday', label: 'Yesterday' },
+  { value: 'last7', label: 'Last 7 days' },
+  { value: 'last30', label: 'Last 30 days' },
+  { value: 'thisMonth', label: 'This month' },
+  { value: 'all', label: 'All time' },
+];
+
+const PAYMENTS = [
+  { value: 'all', label: 'All payments' },
+  { value: 'paid', label: 'Paid' },
+  { value: 'pending', label: 'Payment pending' },
+  { value: 'cod', label: 'COD' },
+  { value: 'online', label: 'Online' },
+];
 
 const STATUS_TABS = [
   { value: 'all', label: 'All' },
@@ -16,19 +34,23 @@ const STATUS_TABS = [
   { value: 'delivered', label: 'Delivered' },
   { value: 'cancelled', label: 'Cancelled' },
   { value: 'returned', label: 'Returned' },
+  { value: 'overdue', label: 'Overdue' },
 ];
 
 export default function OrdersListPage() {
   const dispatch = useDispatch();
   const navigate = useNavigate();
-  const { items, pagination, status } = useSelector((state) => state.orders);
+  const { items, pagination, status, kpis, overdueCount } = useSelector((state) => state.orders);
   const [search, setSearch] = useSessionState('orders.search', '');
   const [tab, setTab] = useSessionState('orders.tab', 'all');
+  const [period, setPeriod] = useSessionState('orders.period', 'today');
+  const [payment, setPayment] = useSessionState('orders.payment', 'all');
   const [page, setPage] = useSessionState('orders.page', 1);
+  const periodLabel = PERIODS.find((item) => item.value === period)?.label || 'Today';
 
   useEffect(() => {
-    dispatch(fetchOrders({ search, status: tab, page, limit: 10 }));
-  }, [dispatch, search, tab, page]);
+    dispatch(fetchOrders({ search, status: tab, period, payment, page, limit: 10 }));
+  }, [dispatch, search, tab, period, payment, page]);
 
   const columns = [
     {
@@ -95,7 +117,16 @@ export default function OrdersListPage() {
     {
       key: 'status',
       header: 'Status',
-      render: (o) => <StatusBadge status={o.status} />,
+      render: (o) => (
+        <div className="flex flex-wrap items-center gap-1">
+          <StatusBadge status={o.status} />
+          {o.overdue && (
+            <span className="inline-flex items-center rounded-md border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] font-bold text-rose-700">
+              Overdue{o.overdueDays > 0 ? ` · ${o.overdueDays}d` : ''}
+            </span>
+          )}
+        </div>
+      ),
     },
     {
       key: 'actions',
@@ -117,9 +148,45 @@ export default function OrdersListPage() {
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="text-xl font-extrabold tracking-tight text-slate-900">Orders</h1>
-        <p className="text-sm font-medium text-slate-500">Track and manage customer orders</p>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h1 className="text-xl font-extrabold tracking-tight text-slate-900">Orders</h1>
+          <p className="text-sm font-medium text-slate-500">Track and manage customer orders · {periodLabel}</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <select
+            value={period}
+            onChange={(e) => {
+              setPeriod(e.target.value);
+              setPage(1);
+            }}
+            className="rounded-md border border-slate-200 bg-white px-3 py-1.5 text-sm font-semibold text-slate-800 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+          >
+            {PERIODS.map((item) => (
+              <option key={item.value} value={item.value}>{item.label}</option>
+            ))}
+          </select>
+          <select
+            value={payment}
+            onChange={(e) => {
+              setPayment(e.target.value);
+              setPage(1);
+            }}
+            className="rounded-md border border-slate-200 bg-white px-3 py-1.5 text-sm font-semibold text-slate-800 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+          >
+            {PAYMENTS.map((item) => (
+              <option key={item.value} value={item.value}>{item.label}</option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+        <StatCard icon={ShoppingBag} tone="indigo" label="Orders" value={kpis?.orders ?? 0} subtext={periodLabel} />
+        <StatCard icon={IndianRupee} tone="emerald" label="Revenue" value={`₹${(kpis?.revenue || 0).toLocaleString('en-IN')}`} subtext="Excludes cancelled" />
+        <StatCard icon={Receipt} tone="purple" label="Avg order" value={`₹${(kpis?.avgOrderValue || 0).toLocaleString('en-IN')}`} subtext={periodLabel} />
+        <StatCard icon={CreditCard} tone="amber" label="Paid" value={kpis?.paid ?? 0} subtext={`${kpis?.pendingPayment ?? 0} payment pending`} />
+        <StatCard icon={Truck} tone="rose" label="Delivered" value={kpis?.delivered ?? 0} subtext={periodLabel} />
       </div>
 
       <div className="rounded-lg border border-slate-200 bg-white shadow-sm overflow-hidden">
@@ -132,13 +199,20 @@ export default function OrdersListPage() {
                   setTab(t.value);
                   setPage(1);
                 }}
-                className={`rounded-md px-3 py-1.5 text-xs font-bold transition ${
+                className={`inline-flex items-center rounded-md px-3 py-1.5 text-xs font-bold transition ${
                   tab === t.value
                     ? 'bg-slate-900 text-white shadow-xs'
                     : 'bg-slate-100 text-slate-600 hover:bg-slate-200/80'
                 }`}
               >
                 {t.label}
+                {t.value === 'overdue' && overdueCount > 0 && (
+                  <span className={`ml-1.5 inline-flex min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-black ${
+                    tab === 'overdue' ? 'bg-white text-slate-900' : 'bg-rose-600 text-white'
+                  }`}>
+                    {overdueCount}
+                  </span>
+                )}
               </button>
             ))}
           </div>

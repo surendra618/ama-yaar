@@ -18,17 +18,16 @@ export default function SizeChartPreviewModal({
 
   useEffect(() => {
     if (isOpen) {
+      const previous = document.body.style.overflow;
       document.body.style.overflow = 'hidden';
       const handleKeyDown = (e) => {
         if (e.key === 'Escape') onClose();
       };
       window.addEventListener('keydown', handleKeyDown);
       return () => {
-        document.body.style.overflow = 'auto';
+        document.body.style.overflow = previous;
         window.removeEventListener('keydown', handleKeyDown);
       };
-    } else {
-      document.body.style.overflow = 'auto';
     }
   }, [isOpen, onClose]);
 
@@ -36,7 +35,7 @@ export default function SizeChartPreviewModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/60 backdrop-blur-xs transition-opacity duration-200 animate-in fade-in"
+      className="fixed inset-0 z-[90] flex items-center justify-center p-3 sm:p-5 bg-black/60 backdrop-blur-xs transition-opacity duration-200 animate-in fade-in"
       onClick={onClose}
     >
       <div

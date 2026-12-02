@@ -1,9 +1,11 @@
 import React, { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
-import { Package, ArrowRight, CheckCircle2, Truck, XCircle, RotateCcw, Clock, ShoppingBag } from 'lucide-react';
+import { Package, ArrowRight, CheckCircle2, Truck, XCircle, RotateCcw, Clock, ShoppingBag, Download } from 'lucide-react';
 import Loader from '../../../components/Loader';
 import { fetchMyOrders } from '../ordersSlice';
+import { downloadOrderReceipt } from '../downloadReceipt';
+import toast from '../../../utils/toast';
 
 const STATUS_CONFIG = {
   delivered:       { label: 'Delivered',   bg: 'bg-emerald-100', text: 'text-emerald-800', dot: 'bg-emerald-500',  Icon: CheckCircle2 },
@@ -111,6 +113,16 @@ export default function MyOrdersPage() {
 
                 <div className="flex items-center gap-2.5">
                   <StatusBadge status={order.status} />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      downloadOrderReceipt(order);
+                      toast.success('Receipt downloaded');
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-[11px] font-extrabold uppercase tracking-wider text-black hover:bg-neutral-50"
+                  >
+                    <Download className="h-3 w-3" /> Receipt
+                  </button>
                   <Link
                     to={`/orders/${order._id}`}
                     className="flex items-center gap-1.5 rounded-lg bg-black px-3.5 py-1.5 text-[11px] font-extrabold uppercase tracking-wider text-white hover:bg-neutral-800 transition"

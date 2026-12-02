@@ -344,6 +344,11 @@ export default function OrderDetailsPage() {
 
         <div className="flex items-center gap-2">
           <StatusBadge status={order.status} />
+          {order.overdue && (
+            <span className="inline-flex items-center rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-bold text-rose-700">
+              Overdue{order.overdueDays > 0 ? ` · ${order.overdueDays} day${order.overdueDays === 1 ? '' : 's'}` : ''}
+            </span>
+          )}
         </div>
       </div>
 
@@ -946,9 +951,34 @@ export default function OrderDetailsPage() {
           </div>
 
           <div className="flex justify-between text-slate-600 font-medium">
-            <span>Tax (GST)</span>
+            <span>{order.gstLabel || 'Tax (GST)'}</span>
             <span className="font-semibold text-slate-800">₹{order.tax?.toLocaleString('en-IN')}</span>
           </div>
+          {order.cgst > 0 && (
+            <div className="flex justify-between text-slate-500 text-xs font-medium">
+              <span>CGST</span>
+              <span>₹{order.cgst?.toLocaleString('en-IN')}</span>
+            </div>
+          )}
+          {order.sgst > 0 && (
+            <div className="flex justify-between text-slate-500 text-xs font-medium">
+              <span>SGST</span>
+              <span>₹{order.sgst?.toLocaleString('en-IN')}</span>
+            </div>
+          )}
+          {order.igst > 0 && (
+            <div className="flex justify-between text-slate-500 text-xs font-medium">
+              <span>IGST</span>
+              <span>₹{order.igst?.toLocaleString('en-IN')}</span>
+            </div>
+          )}
+
+          {order.platformFee > 0 && (
+            <div className="flex justify-between text-slate-600 font-medium">
+              <span>{order.platformFeeLabel || 'Platform fee'}</span>
+              <span className="font-semibold text-slate-800">₹{order.platformFee?.toLocaleString('en-IN')}</span>
+            </div>
+          )}
 
           <div className="flex justify-between border-t border-slate-200 pt-3 text-lg font-black text-slate-900">
             <span>Total Payable</span>

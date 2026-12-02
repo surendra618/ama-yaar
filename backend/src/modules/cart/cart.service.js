@@ -3,6 +3,7 @@ const Product = require('../product/product.model');
 const Coupon = require('../coupon/coupon.model');
 const ApiError = require('../../utils/ApiError');
 const settingService = require('../setting/setting.service');
+const { calculateGst } = require('../../utils/gst');
 
 function resolveItemPrice(product, variant = {}) {
   if (!product) return 0;
@@ -114,8 +115,25 @@ async function calculateSummary(cart, customSettings) {
 
   const isFreeDelivery = !feeActive || isFreeThreshold || isCouponFree;
   const deliveryCharge = items.length === 0 || isFreeDelivery ? 0 : baseCharge;
-  const tax = Math.round(subtotal * 0.05); // 5% GST
-  const total = Math.max(0, subtotal - couponDiscount + deliveryCharge + tax);
+  const roundedCoupon = Math.round(couponDiscount);
+  const platformFee = settingService.computePlatformFee(
+    deliverySettings,
+    Math.max(0, subtotal - roundedCoupon),
+    items.length
+  );
+  const gst = calculateGst({
+    lines: items.map((item) => ({
+      price: item.price,
+      quantity: item.quantity,
+      gstTreatment: item.product?.gstTreatment,
+      gstRate: item.product?.gstRate,
+    })),
+    couponDiscount: roundedCoupon,
+    deliveryCharge,
+    platformFee: platformFee.amount,
+    settings: deliverySettings,
+  });
+  const total = Math.max(0, subtotal - roundedCoupon + deliveryCharge + gst.taxAdded + platformFee.amount);
 
   return {
     _id: cart._id,
@@ -127,11 +145,20 @@ async function calculateSummary(cart, customSettings) {
       mrpTotal,
       subtotal,
       productDiscount,
-      couponDiscount: Math.round(couponDiscount),
+      couponDiscount: roundedCoupon,
       deliveryCharge,
       freeDeliveryThreshold: threshold,
       isFreeDelivery,
-      tax,
+      tax: gst.tax,
+      taxAdded: gst.taxAdded,
+      cgst: gst.cgst,
+      sgst: gst.sgst,
+      igst: gst.igst,
+      gstLabel: gst.label,
+      gstInclusive: gst.inclusive,
+      gstStoreState: deliverySettings.gstStoreState || 'Delhi',
+      platformFee: platformFee.amount,
+      platformFeeLabel: platformFee.label,
       total: Math.round(total),
     },
   };

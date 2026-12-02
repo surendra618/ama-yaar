@@ -11,6 +11,24 @@ const settingSchema = new mongoose.Schema(
     isDeliveryFeeActive: { type: Boolean, default: true },
     estimatedDeliveryDays: { type: String, default: '2-4 business days' },
 
+    // Platform fee charged on each order, on top of delivery and tax.
+    platformFeeEnabled: { type: Boolean, default: false },
+    platformFeeType: { type: String, enum: ['flat', 'percent'], default: 'flat' },
+    platformFeeValue: { type: Number, default: 0, min: 0 },
+    platformFeeLabel: { type: String, default: 'Platform fee' },
+
+    // Indian GST. Apparel default: 5% up to the slab, 18% above it. Admin can turn pieces off.
+    gstEnabled: { type: Boolean, default: true },
+    gstPriceMode: { type: String, enum: ['exclusive', 'inclusive'], default: 'exclusive' },
+    gstin: { type: String, default: '' },
+    gstLegalName: { type: String, default: '' },
+    gstStoreState: { type: String, default: 'Delhi' },
+    gstSlabThreshold: { type: Number, default: 2500, min: 0 },
+    gstRateUpto: { type: Number, default: 5, min: 0 },
+    gstRateAbove: { type: Number, default: 18, min: 0 },
+    gstOnDelivery: { type: Boolean, default: true },
+    gstOnPlatformFee: { type: Boolean, default: true },
+
     // 2. Exchange Policy & Charges Configuration
     exchangePolicyEnabled: { type: Boolean, default: true },
     exchangeDays: { type: Number, default: 7, min: 0 },
@@ -71,6 +89,7 @@ const settingSchema = new mongoose.Schema(
     // Units at or below this count are low stock (dashboard, product filter, and alerts).
     lowStockThreshold: { type: Number, default: 10, min: 0 },
     notifyAdminEmails: { type: [String], default: [] },
+    lastOverdueEmailOn: { type: String, default: '' },
 
     // 6. Customer Automated Email Preferences
     customerWelcomeEmail: { type: Boolean, default: true },

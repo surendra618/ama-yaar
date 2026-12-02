@@ -186,12 +186,18 @@ async function verifyPayment({ razorpay_order_id, razorpay_payment_id, razorpay_
       }
 
       // Create user notification
+      const { trySendCustomerOrderEmail, announceCustomerReceipt, resolveCustomerEmail } = require('../order/order.service');
+      const receiptEmail = await resolveCustomerEmail(order);
       await Notification.create({
         user: order.user,
         type: 'order',
-        title: 'Payment Successful & Order Confirmed!',
-        message: `Your payment of ₹${order.total} for order #${order.orderNumber || order._id} was successful.`,
+        title: 'Your receipt is ready',
+        message: receiptEmail
+          ? `Payment received for order #${order.orderNumber || order._id}. Your receipt was sent to ${receiptEmail} and is ready to download.`
+          : `Payment received for order #${order.orderNumber || order._id}. Your receipt is ready to download from your orders.`,
       }).catch(() => { });
+      announceCustomerReceipt(order).catch(() => {});
+      trySendCustomerOrderEmail(order, 'confirmation');
 
       // Check creator commission attribution for verified online order
       if (order.creatorRef || order.coupon) {
@@ -218,12 +224,6 @@ async function verifyPayment({ razorpay_order_id, razorpay_payment_id, razorpay_
         }),
         text: `New paid order #${order.orderNumber || order._id} (₹${order.total}) verified via Razorpay`,
       }).catch(() => { });
-
-      // Send customer order confirmation email for verified online order
-      try {
-        const { trySendCustomerOrderEmail } = require('../order/order.service');
-        trySendCustomerOrderEmail(order, 'confirmation');
-      } catch (_) {}
     }
   }
 

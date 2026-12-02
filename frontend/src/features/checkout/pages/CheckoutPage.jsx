@@ -22,6 +22,7 @@ import {
   Loader2,
   Search,
   Tag,
+  Download,
 } from 'lucide-react';
 import api from '../../../lib/axios';
 import { INDIA_STATES_CITIES, ALL_INDIAN_STATES } from '../../../data/indiaLocations';
@@ -34,9 +35,13 @@ import {
 } from '../../account/accountSlice';
 import { fetchCart, resetCart, clearCart, closeDrawer, applyCoupon, removeCoupon } from '../../cart/cartSlice';
 import { isCreatorPromoCode, setCreatorPromoActive } from '../../creators/creatorPromo';
+import { describeGstSupply } from '../../../utils/gst';
 import { createOrder } from '../../orders/ordersSlice';
 import Loader from '../../../components/Loader';
 import AuthPopupModal from '../../../components/AuthPopupModal';
+import ReceiptReadyPopup from '../../orders/components/ReceiptReadyPopup';
+import { downloadOrderReceipt } from '../../orders/downloadReceipt';
+import toast from '../../../utils/toast';
 import { getMediaUrl, getFallbackForName } from '../../../utils/mediaUrl';
 
 export default function CheckoutPage() {
@@ -57,7 +62,16 @@ export default function CheckoutPage() {
   const [deletingId, setDeletingId] = useState(null);
   const [couponCodeInput, setCouponCodeInput] = useState('');
   const [activeCoupons, setActiveCoupons] = useState([]);
+  const [receiptOpen, setReceiptOpen] = useState(false);
   const selectedAddr = addresses.find((a) => a._id === selectedAddressId) || addresses[0];
+  const gstSupply = describeGstSupply(summary.tax, summary.gstStoreState, selectedAddr?.state);
+  const gstLabel = summary.gstInclusive
+    ? 'GST included'
+    : gstSupply?.label || summary.gstLabel || 'GST';
+
+  useEffect(() => {
+    if (step === 3 && currentOrder?._id) setReceiptOpen(true);
+  }, [step, currentOrder?._id]);
 
   useEffect(() => {
     api
@@ -557,21 +571,31 @@ export default function CheckoutPage() {
             </div>
 
             <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
-              <Link
-                to={`/orders/${currentOrder._id}`}
+              <button
+                type="button"
+                onClick={() => {
+                  downloadOrderReceipt(currentOrder);
+                  toast.success('Receipt downloaded');
+                }}
                 className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-lg bg-black px-6 py-3.5 text-xs font-black text-white uppercase tracking-wider hover:bg-neutral-800 transition shadow-sm"
               >
-                Track Live Order Status &rarr;
-              </Link>
+                <Download className="h-4 w-4" /> Download receipt
+              </button>
               <Link
-                to="/products"
-                className="w-full sm:w-auto rounded-lg border border-neutral-200 bg-white px-6 py-3.5 text-xs font-extrabold uppercase tracking-wider text-black hover:bg-neutral-100 transition"
+                to={`/orders/${currentOrder._id}`}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-lg border border-neutral-200 bg-white px-6 py-3.5 text-xs font-black text-black uppercase tracking-wider hover:bg-neutral-100 transition"
               >
-                Continue Shopping
+                Track Live Order Status &rarr;
               </Link>
             </div>
           </div>
         </div>
+        <ReceiptReadyPopup
+          open={receiptOpen}
+          order={currentOrder}
+          email={user?.email}
+          onClose={() => setReceiptOpen(false)}
+        />
       </div>
     );
   }
@@ -1101,9 +1125,33 @@ export default function CheckoutPage() {
                 <span>{summary.deliveryCharge === 0 ? <strong className="text-emerald-600 font-black uppercase">FREE</strong> : `₹${summary.deliveryCharge}`}</span>
               </div>
               <div className="flex justify-between">
-                <span>Estimated Tax</span>
+                <span>{gstLabel}</span>
                 <span>₹{summary.tax?.toLocaleString('en-IN')}</span>
               </div>
+              {gstSupply?.cgst > 0 && !summary.gstInclusive && (
+                <div className="flex justify-between text-neutral-500 text-xs">
+                  <span>CGST</span>
+                  <span>₹{gstSupply.cgst.toLocaleString('en-IN')}</span>
+                </div>
+              )}
+              {gstSupply?.sgst > 0 && !summary.gstInclusive && (
+                <div className="flex justify-between text-neutral-500 text-xs">
+                  <span>SGST</span>
+                  <span>₹{gstSupply.sgst.toLocaleString('en-IN')}</span>
+                </div>
+              )}
+              {gstSupply?.igst > 0 && !summary.gstInclusive && (
+                <div className="flex justify-between text-neutral-500 text-xs">
+                  <span>IGST</span>
+                  <span>₹{gstSupply.igst.toLocaleString('en-IN')}</span>
+                </div>
+              )}
+              {summary.platformFee > 0 && (
+                <div className="flex justify-between">
+                  <span>{summary.platformFeeLabel || 'Platform fee'}</span>
+                  <span>₹{summary.platformFee?.toLocaleString('en-IN')}</span>
+                </div>
+              )}
               <div className="flex justify-between pt-3 border-t border-neutral-200 text-black">
                 <span className="text-xs font-black uppercase tracking-wider">Payable Total</span>
                 <span className="text-lg font-black text-black">₹{summary.total?.toLocaleString('en-IN')}</span>

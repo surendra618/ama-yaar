@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
-import { Plus, Search, Pencil, Trash2, Star, CheckCircle2, FileSpreadsheet, RotateCcw } from 'lucide-react';
+import { Plus, Search, Pencil, Trash2, Star, CheckCircle2, FileSpreadsheet, RotateCcw, Eye } from 'lucide-react';
 import { fetchProducts, fetchCategoriesForSelect, updateProduct, deleteProduct } from '../productsSlice';
 import DataTable from '../../../components/DataTable';
 import Pagination from '../../../components/Pagination';
 import ConfirmDialog from '../../../components/ConfirmDialog';
 import BulkImportModal from '../components/BulkImportModal';
+import CustomerProductPreview from '../components/CustomerProductPreview';
 import getMediaUrl from '../../../utils/mediaUrl';
+import api from '../../../lib/axios';
 import useSessionState from '../../../hooks/useSessionState';
 
 export default function ProductsListPage() {
@@ -24,6 +26,8 @@ export default function ProductsListPage() {
   const [deleting, setDeleting] = useState(false);
   const [togglingId, setTogglingId] = useState(null);
   const [importModalOpen, setImportModalOpen] = useState(false);
+  const [previewProduct, setPreviewProduct] = useState(null);
+  const [previewLoadingId, setPreviewLoadingId] = useState(null);
 
   const buildFilterParams = (targetPage = page) => {
     const params = { search, page: targetPage, limit: 10, sort, includeCounts: 'true' };
@@ -63,6 +67,21 @@ export default function ProductsListPage() {
     setTogglingId(p._id);
     await dispatch(updateProduct({ id: p._id, payload: { isActive: !p.isActive } }));
     setTogglingId(null);
+  };
+
+  const openCustomerView = async (product) => {
+    setPreviewLoadingId(product._id);
+    try {
+      const { data } = await api.get(`/products/${product._id}`, {
+        params: { includeInactive: 'true' },
+        skipErrorToast: true,
+      });
+      setPreviewProduct(data.data || data);
+    } catch {
+      setPreviewProduct(product);
+    } finally {
+      setPreviewLoadingId(null);
+    }
   };
 
   const handleDelete = async () => {
@@ -188,6 +207,15 @@ export default function ProductsListPage() {
             title={p.isActive ? 'Status: Approved / Active (Click to Disable)' : 'Click to Approve / Activate'}
           >
             <CheckCircle2 className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => openCustomerView(p)}
+            disabled={previewLoadingId === p._id}
+            className="inline-flex items-center justify-center rounded-md border border-slate-200 bg-white p-1.5 text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
+            title="Customer view"
+          >
+            <Eye className="h-4 w-4" />
           </button>
           <Link
             to={`/products/${p._id}/edit`}
@@ -394,6 +422,14 @@ export default function ProductsListPage() {
         open={importModalOpen}
         onClose={() => setImportModalOpen(false)}
         onSuccess={() => dispatch(fetchProducts(buildFilterParams(1)))}
+      />
+
+      <CustomerProductPreview
+        open={!!previewProduct}
+        product={previewProduct}
+        categoryName={previewProduct?.category?.name || ''}
+        related={previewProduct?.related || []}
+        onClose={() => setPreviewProduct(null)}
       />
     </div>
   );

@@ -29,6 +29,7 @@ import {
 } from "../features/notifications/notificationsSlice";
 import AuthPopupModal from "./AuthPopupModal";
 import socket, { joinUserRoom } from "../lib/socket";
+import toast from "../utils/toast";
 
 // Social Media marks for navigation drawer
 const FacebookIcon = (props) => (
@@ -443,11 +444,22 @@ export default function Navbar() {
         const handleLiveOrderUpdate = () => {
           dispatch(fetchNotifications());
         };
+        const handleReceiptReady = (payload) => {
+          dispatch(fetchNotifications());
+          const number = payload?.orderNumber || 'your order';
+          toast.success(
+            payload?.emailed
+              ? `Receipt for #${number} is ready. We also sent it to your email.`
+              : `Receipt for #${number} is ready. Download it from your orders.`
+          );
+        };
 
         socket.on('order_status_updated', handleLiveOrderUpdate);
+        socket.on('order_receipt_ready', handleReceiptReady);
 
         return () => {
           socket.off('order_status_updated', handleLiveOrderUpdate);
+          socket.off('order_receipt_ready', handleReceiptReady);
         };
       }
     }

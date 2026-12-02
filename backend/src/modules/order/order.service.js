@@ -10,11 +10,13 @@ const User = require('../user/user.model');
 const bcrypt = require('bcryptjs');
 const ApiError = require('../../utils/ApiError');
 const settingService = require('../setting/setting.service');
+const { calculateGst } = require('../../utils/gst');
 const shiprocketService = require('../shiprocket/shiprocket.service');
 const { notifyAdmins } = require('../notification/adminNotifier');
 const { decrementAndNotify } = require('../product/lowStock');
 const { sendEmail } = require('../../config/mailer');
 const Setting = require('../setting/setting.model');
+const { withOverdue, overdueQuery } = require('./overdue');
 const {
   newOrderTemplate,
   customerOrderConfirmationTemplate,
@@ -27,6 +29,38 @@ const {
   reverseOrderCommission,
 } = require('../creator/creator.service');
 
+function isDeliverableEmail(email) {
+  if (!email || typeof email !== 'string') return false;
+  const value = email.trim().toLowerCase();
+  if (!value.includes('@')) return false;
+  if (value.includes('@guest.') || value.includes('@mobile.')) return false;
+  return true;
+}
+
+async function resolveCustomerEmail(order) {
+  let email = order?.shippingAddress?.email;
+  if (!isDeliverableEmail(email) && order?.user) {
+    const userId = order.user._id || order.user;
+    const user = await User.findById(userId).select('email').lean();
+    email = user?.email;
+  }
+  return isDeliverableEmail(email) ? email.trim() : '';
+}
+
+async function announceCustomerReceipt(order) {
+  if (!order?.user) return '';
+  const email = await resolveCustomerEmail(order);
+  try {
+    emitUserEvent(String(order.user._id || order.user), 'order_receipt_ready', {
+      orderId: String(order._id),
+      orderNumber: order.orderNumber || String(order._id).slice(-6).toUpperCase(),
+      total: order.total,
+      emailed: Boolean(email),
+    });
+  } catch (_) {}
+  return email;
+}
+
 /**
  * Dispatch customer email for order confirmation or status change
  */
@@ -37,14 +71,8 @@ async function trySendCustomerOrderEmail(order, type = 'confirmation', extra = {
 
     if (type === 'confirmation') {
       if (settings?.customerOrderConfirmationEmail === false) return;
-      let targetEmail = order.shippingAddress?.email;
-      if (!targetEmail && order.user) {
-        const u = await User.findById(order.user).select('email').lean();
-        targetEmail = u?.email;
-      }
-      if (!targetEmail || targetEmail.includes('@guest.') || targetEmail.includes('@mobile.') || !targetEmail.includes('@')) {
-        return;
-      }
+      const targetEmail = await resolveCustomerEmail(order);
+      if (!targetEmail) return;
 
       await sendEmail({
         to: targetEmail,
@@ -56,14 +84,8 @@ async function trySendCustomerOrderEmail(order, type = 'confirmation', extra = {
       });
     } else if (type === 'status_update') {
       if (settings?.customerOrderStatusEmail === false) return;
-      let targetEmail = order.shippingAddress?.email;
-      if (!targetEmail && order.user) {
-        const u = await User.findById(order.user).select('email').lean();
-        targetEmail = u?.email;
-      }
-      if (!targetEmail || targetEmail.includes('@guest.') || targetEmail.includes('@mobile.') || !targetEmail.includes('@')) {
-        return;
-      }
+      const targetEmail = await resolveCustomerEmail(order);
+      if (!targetEmail) return;
 
       await sendEmail({
         to: targetEmail,
@@ -136,6 +158,7 @@ async function createOrder(userId, payload) {
   let subtotal = 0;
   let mrpTotal = 0;
   const orderItems = [];
+  const gstLines = [];
 
   if (cart && cart.items && cart.items.length > 0) {
     for (const item of cart.items) {
@@ -164,6 +187,12 @@ async function createOrder(userId, payload) {
         variant: item.variant,
         quantity: item.quantity,
         price,
+      });
+      gstLines.push({
+        price,
+        quantity: item.quantity,
+        gstTreatment: product.gstTreatment,
+        gstRate: product.gstRate,
       });
     }
   } else if (payload.items && payload.items.length > 0) {
@@ -194,6 +223,12 @@ async function createOrder(userId, payload) {
         variant: item.variant || { size: item.size || 'M' },
         quantity: qty,
         price,
+      });
+      gstLines.push({
+        price,
+        quantity: qty,
+        gstTreatment: item.gstTreatment || product?.gstTreatment,
+        gstRate: item.gstRate ?? product?.gstRate,
       });
     }
   } else {
@@ -234,8 +269,21 @@ async function createOrder(userId, payload) {
 
   const isFreeDelivery = !feeActive || isFreeThreshold || isCouponFree;
   const deliveryCharge = isFreeDelivery ? 0 : baseCharge;
-  const tax = Math.round(subtotal * 0.05);
-  const total = Math.max(0, Math.round(subtotal - couponDiscount + deliveryCharge + tax));
+  const roundedCoupon = Math.round(couponDiscount);
+  const platformFee = settingService.computePlatformFee(
+    deliverySettings,
+    Math.max(0, subtotal - roundedCoupon),
+    orderItems.length
+  );
+  const gst = calculateGst({
+    lines: gstLines,
+    couponDiscount: roundedCoupon,
+    deliveryCharge,
+    platformFee: platformFee.amount,
+    customerState: finalAddress?.state,
+    settings: deliverySettings,
+  });
+  const total = Math.max(0, Math.round(subtotal - roundedCoupon + deliveryCharge + gst.taxAdded + platformFee.amount));
 
   const isOnlinePayment = paymentProvider !== 'cod';
   const paymentStatus = 'pending';
@@ -261,10 +309,17 @@ async function createOrder(userId, payload) {
     ],
     subtotal,
     productDiscount,
-    couponDiscount: Math.round(couponDiscount),
+    couponDiscount: roundedCoupon,
     couponCode,
     deliveryCharge,
-    tax,
+    tax: gst.tax,
+    cgst: gst.cgst,
+    sgst: gst.sgst,
+    igst: gst.igst,
+    gstLabel: gst.label,
+    gstInclusive: gst.inclusive,
+    platformFee: platformFee.amount,
+    platformFeeLabel: platformFee.label,
     total,
     creatorRef: payload.creatorRef || undefined,
   });
@@ -318,12 +373,16 @@ async function createOrder(userId, payload) {
     }
 
     // Create user notification for COD
+    const receiptEmail = await resolveCustomerEmail(order);
     await Notification.create({
       user: finalUserId,
       type: 'order',
-      title: 'Order Placed Successfully!',
-      message: `Your order #${order.orderNumber || order._id} for ₹${total} has been received.`,
+      title: 'Your receipt is ready',
+      message: receiptEmail
+        ? `Order #${order.orderNumber || order._id} receipt is ready to download. A copy was sent to ${receiptEmail}.`
+        : `Order #${order.orderNumber || order._id} receipt is ready to download from your orders.`,
     }).catch(() => {});
+    announceCustomerReceipt(order).catch(() => {});
 
     // Notify Admins about new COD order
     notifyAdmins({
@@ -391,12 +450,48 @@ async function listUserOrders(userId, query = {}) {
   };
 }
 
-async function listAdminOrders(query = {}) {
-  const { status, search, page = 1, limit = 20 } = query;
-  const filter = {};
+const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 
-  if (status && status !== 'all') {
+function startOfIstDay(date = new Date()) {
+  const ist = new Date(date.getTime() + IST_OFFSET_MS);
+  return new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate()) - IST_OFFSET_MS);
+}
+
+function adminOrderDateRange(period = 'today') {
+  const startToday = startOfIstDay();
+  const day = 24 * 60 * 60 * 1000;
+  if (period === 'yesterday') {
+    return { $gte: new Date(startToday.getTime() - day), $lt: startToday };
+  }
+  if (period === 'last7') return { $gte: new Date(startToday.getTime() - 6 * day) };
+  if (period === 'last30') return { $gte: new Date(startToday.getTime() - 29 * day) };
+  if (period === 'thisMonth') {
+    const ist = new Date(Date.now() + IST_OFFSET_MS);
+    return { $gte: new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), 1) - IST_OFFSET_MS) };
+  }
+  if (period === 'all') return null;
+  return { $gte: startToday, $lt: new Date(startToday.getTime() + day) };
+}
+
+function buildAdminOrderFilter({ status, search, period = 'today', payment } = {}) {
+  const filter = {};
+  if (status !== 'overdue') {
+    const createdAt = adminOrderDateRange(period);
+    if (createdAt) filter.createdAt = createdAt;
+  }
+
+  if (status === 'overdue') {
+    Object.assign(filter, overdueQuery());
+  } else if (status && status !== 'all') {
     filter.status = status;
+  }
+
+  if (payment === 'paid' || payment === 'pending') {
+    filter['paymentInfo.status'] = payment;
+  } else if (payment === 'cod') {
+    filter['paymentInfo.provider'] = 'cod';
+  } else if (payment === 'online') {
+    filter['paymentInfo.provider'] = { $ne: 'cod' };
   }
 
   if (search) {
@@ -407,22 +502,72 @@ async function listAdminOrders(query = {}) {
     ];
   }
 
-  const skip = (Number(page) - 1) * Number(limit);
-  const total = await Order.countDocuments(filter);
-  const orders = await Order.find(filter)
-    .populate('user', 'name email phone')
-    .populate('items.product', 'name slug images')
-    .sort({ createdAt: -1 })
-    .skip(skip)
-    .limit(Number(limit));
+  return filter;
+}
 
+async function adminOrderKpis(filter) {
+  const [stats] = await Order.aggregate([
+    { $match: filter },
+    {
+      $group: {
+        _id: null,
+        orders: { $sum: 1 },
+        revenue: {
+          $sum: {
+            $cond: [{ $in: ['$status', ['cancelled', 'refunded']] }, 0, '$total'],
+          },
+        },
+        saleOrders: {
+          $sum: {
+            $cond: [{ $in: ['$status', ['cancelled', 'refunded']] }, 0, 1],
+          },
+        },
+        paid: { $sum: { $cond: [{ $eq: ['$paymentInfo.status', 'paid'] }, 1, 0] } },
+        pendingPayment: { $sum: { $cond: [{ $eq: ['$paymentInfo.status', 'pending'] }, 1, 0] } },
+        delivered: { $sum: { $cond: [{ $eq: ['$status', 'delivered'] }, 1, 0] } },
+      },
+    },
+  ]);
+
+  const orders = stats?.orders || 0;
+  const revenue = stats?.revenue || 0;
+  const saleOrders = stats?.saleOrders || 0;
   return {
     orders,
+    revenue,
+    avgOrderValue: saleOrders ? Math.round(revenue / saleOrders) : 0,
+    paid: stats?.paid || 0,
+    pendingPayment: stats?.pendingPayment || 0,
+    delivered: stats?.delivered || 0,
+  };
+}
+
+async function listAdminOrders(query = {}) {
+  const { status, search, payment, period = 'today', page = 1, limit = 20 } = query;
+  const filter = buildAdminOrderFilter({ status, search, period, payment });
+
+  const skip = (Number(page) - 1) * Number(limit);
+  const [total, orders, kpis, overdueCount] = await Promise.all([
+    Order.countDocuments(filter),
+    Order.find(filter)
+      .populate('user', 'name email phone')
+      .populate('items.product', 'name slug images')
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(Number(limit)),
+    adminOrderKpis(filter),
+    Order.countDocuments(overdueQuery()),
+  ]);
+
+  return {
+    orders: orders.map(withOverdue),
+    kpis,
+    overdueCount,
     pagination: {
       page: Number(page),
       limit: Number(limit),
       total,
-      pages: Math.ceil(total / Number(limit)),
+      pages: Math.ceil(total / Number(limit)) || 1,
     },
   };
 }
@@ -438,7 +583,7 @@ async function getById(id, user) {
     .populate('items.product', 'name slug images brand');
 
   if (!order) throw new ApiError(404, 'Order not found');
-  return order;
+  return withOverdue(order);
 }
 
 async function updateStatus(id, { status, note, trackingNumber }) {
@@ -534,7 +679,7 @@ async function updateStatus(id, { status, note, trackingNumber }) {
     });
   }
 
-  return order;
+  return withOverdue(order);
 }
 
 async function cancelOrder(id, user, { reason = 'Cancelled by user' }) {
@@ -635,4 +780,6 @@ module.exports = {
   updateStatus,
   cancelOrder,
   trySendCustomerOrderEmail,
+  announceCustomerReceipt,
+  resolveCustomerEmail,
 };

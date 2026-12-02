@@ -1,5 +1,6 @@
 import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
 import api from '../../lib/axios';
+import { calculateGst } from '../../utils/gst';
 
 export const getAvailableStock = (product, variant = {}) => {
   if (!product) return 99;
@@ -23,8 +24,28 @@ const recalcLocalSummary = (state) => {
   const mrpTotal = state.items.reduce((s, i) => s + (i.product?.mrp || i.price || 0) * (i.quantity || 1), 0);
   const isFree = subtotal >= 500;
   const deliveryCharge = state.items.length === 0 || isFree ? 0 : 49;
-  const tax = Math.round(subtotal * 0.05);
-  const total = subtotal + deliveryCharge + tax;
+  const settings = state.feeSettings || {};
+  const net = Math.max(0, subtotal - Number(state.summary?.couponDiscount || 0));
+  let platformFee = 0;
+  if (state.items.length > 0 && settings.platformFeeEnabled) {
+    const value = Math.max(0, Number(settings.platformFeeValue) || 0);
+    platformFee = settings.platformFeeType === 'percent'
+      ? Math.round((net * Math.min(value, 100)) / 100)
+      : Math.round(value);
+  }
+  const gst = calculateGst({
+    lines: state.items.map((item) => ({
+      price: item.price,
+      quantity: item.quantity || 1,
+      gstTreatment: item.product?.gstTreatment,
+      gstRate: item.product?.gstRate,
+    })),
+    couponDiscount: state.summary?.couponDiscount || 0,
+    deliveryCharge,
+    platformFee,
+    settings,
+  });
+  const total = subtotal + deliveryCharge + gst.taxAdded + platformFee;
   state.itemCount = state.items.reduce((s, i) => s + (i.quantity || 1), 0);
   state.summary = {
     ...state.summary,
@@ -33,7 +54,16 @@ const recalcLocalSummary = (state) => {
     deliveryCharge,
     freeDeliveryThreshold: 500,
     isFreeDelivery: isFree,
-    tax,
+    tax: gst.tax,
+    taxAdded: gst.taxAdded,
+    cgst: gst.cgst,
+    sgst: gst.sgst,
+    igst: gst.igst,
+    gstLabel: gst.label,
+    gstInclusive: gst.inclusive,
+    gstStoreState: settings.gstStoreState || 'Delhi',
+    platformFee,
+    platformFeeLabel: settings.platformFeeLabel || 'Platform fee',
     total,
   };
   try {
@@ -77,7 +107,12 @@ export const fetchCart = createAsyncThunk('cart/fetch', async (_, { getState, re
       return rejectWithValue(err.response?.data?.message || err.message);
     }
   }
-  return null;
+  try {
+    const { data } = await api.get('/settings/delivery');
+    return { guestSettings: data.data || data };
+  } catch {
+    return null;
+  }
 });
 
 export const addToCart = createAsyncThunk(
@@ -205,8 +240,9 @@ const cartSlice = createSlice({
       productDiscount: 0,
       couponDiscount: 0,
       deliveryCharge: initialGuestItems.length === 0 || initialSubtotal >= 500 ? 0 : 49,
-      tax: Math.round(initialSubtotal * 0.05),
-      total: initialSubtotal + (initialGuestItems.length === 0 || initialSubtotal >= 500 ? 0 : 49) + Math.round(initialSubtotal * 0.05),
+      tax: 0,
+      gstLabel: 'GST',
+      total: initialSubtotal + (initialGuestItems.length === 0 || initialSubtotal >= 500 ? 0 : 49),
     },
     loading: false,
     actionLoading: false,
@@ -292,6 +328,10 @@ const cartSlice = createSlice({
         recalcLocalSummary(state);
       } else if (action.payload?.isLocalRemove) {
         state.items = state.items.filter((i) => i._id !== action.payload.itemId);
+        recalcLocalSummary(state);
+      } else if (action.payload?.guestSettings) {
+        state.feeSettings = action.payload.guestSettings;
+        state.loading = false;
         recalcLocalSummary(state);
       } else if (action.payload) {
         state.items = action.payload.items || [];

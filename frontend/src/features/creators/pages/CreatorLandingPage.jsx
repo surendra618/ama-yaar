@@ -54,7 +54,7 @@ const TIERS = [
     range: '10–49 orders/mo',
     orders: 25,
     rate: '10%',
-    perks: 'Custom 5% audience code & 30-day tracking',
+    perks: 'Custom 10% audience code, 10 uses & 30-day tracking',
   },
   {
     name: 'Active Stylist',

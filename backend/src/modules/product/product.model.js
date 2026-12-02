@@ -80,6 +80,12 @@ const productSchema = new mongoose.Schema(
     isTrending: { type: Boolean, default: false },
     isBestSeller: { type: Boolean, default: false },
     isNewArrival: { type: Boolean, default: false },
+    gstTreatment: {
+      type: String,
+      enum: ['slab', 'exempt', 'fixed'],
+      default: 'slab',
+    },
+    gstRate: { type: Number, default: 0, min: 0 },
     isActive: { type: Boolean, default: true },
   },
   { timestamps: true }

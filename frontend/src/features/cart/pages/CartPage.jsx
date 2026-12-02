@@ -428,9 +428,16 @@ export default function CartPage() {
                 </div>
 
                 <div className="flex justify-between">
-                  <span>Estimated Tax</span>
+                  <span>{summary.gstLabel || 'GST'}</span>
                   <span>₹{summary.tax?.toLocaleString('en-IN')}</span>
                 </div>
+
+                {summary.platformFee > 0 && (
+                  <div className="flex justify-between">
+                    <span>{summary.platformFeeLabel || 'Platform fee'}</span>
+                    <span>₹{summary.platformFee?.toLocaleString('en-IN')}</span>
+                  </div>
+                )}
               </div>
 
               <div className="flex items-baseline justify-between py-4 text-black">

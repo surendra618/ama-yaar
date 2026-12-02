@@ -44,7 +44,8 @@ const creatorSchema = new mongoose.Schema(
 
     // Commission rules
     commissionRate: { type: Number, default: 10 }, // percentage, e.g. 10%
-    customerDiscountRate: { type: Number, default: 5 }, // discount given to their buyers, e.g. 5%
+    customerDiscountRate: { type: Number, default: 10 }, // discount given to their buyers, e.g. 10%
+    couponUsageLimit: { type: Number, default: 10, min: 1 }, // uses on each issued creator coupon
     couponRequestStatus: { type: String, enum: ['none', 'pending'], default: 'none' },
     couponRequestReason: { type: String, default: '' },
     couponRequestedAt: { type: Date },
@@ -108,6 +109,9 @@ const commissionTransactionSchema = new mongoose.Schema(
     eligibleOrderValue: { type: Number, required: true },
     commissionRate: { type: Number, required: true },
     commissionAmount: { type: Number, required: true },
+    // Becomes withdrawable only after delivery plus the return window.
+    availableAt: { type: Date },
+    earned: { type: Boolean },
     status: {
       type: String,
       enum: ['pending', 'approved', 'available', 'paid', 'reversed'],
@@ -115,6 +119,15 @@ const commissionTransactionSchema = new mongoose.Schema(
     },
     attributionType: { type: String, enum: ['link', 'coupon'], default: 'link' },
     notes: { type: String },
+    products: [
+      {
+        product: { type: mongoose.Schema.Types.ObjectId, ref: 'Product' },
+        name: { type: String },
+        quantity: { type: Number, default: 0 },
+        sales: { type: Number, default: 0 },
+        commissionAmount: { type: Number, default: 0 },
+      },
+    ],
   },
   { timestamps: true }
 );

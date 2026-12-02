@@ -30,6 +30,16 @@ import {
 import api from '../../../lib/axios';
 import Loader from '../../../components/Loader';
 
+const GST_STATES = [
+  'Andhra Pradesh', 'Arunachal Pradesh', 'Assam', 'Bihar', 'Chhattisgarh', 'Goa', 'Gujarat',
+  'Haryana', 'Himachal Pradesh', 'Jharkhand', 'Karnataka', 'Kerala', 'Madhya Pradesh',
+  'Maharashtra', 'Manipur', 'Meghalaya', 'Mizoram', 'Nagaland', 'Odisha', 'Punjab',
+  'Rajasthan', 'Sikkim', 'Tamil Nadu', 'Telangana', 'Tripura', 'Uttar Pradesh',
+  'Uttarakhand', 'West Bengal', 'Andaman and Nicobar Islands', 'Chandigarh',
+  'Dadra and Nagar Haveli and Daman and Diu', 'Delhi', 'Jammu and Kashmir', 'Ladakh',
+  'Lakshadweep', 'Puducherry',
+];
+
 export default function DeliverySettingsPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -95,6 +105,20 @@ export default function DeliverySettingsPage() {
       'AMA YAAR Apparel HQ, Plot 42, Fashion Hub Complex, Okhla Phase III, New Delhi, India 110020',
     contactHours: 'Monday – Saturday: 10:00 AM – 7:00 PM IST',
     contactHoursNote: 'Sunday: Closed for drop processing & maintenance',
+    platformFeeEnabled: false,
+    platformFeeType: 'flat',
+    platformFeeValue: 0,
+    platformFeeLabel: 'Platform fee',
+    gstEnabled: true,
+    gstPriceMode: 'exclusive',
+    gstin: '',
+    gstLegalName: '',
+    gstStoreState: 'Delhi',
+    gstSlabThreshold: 2500,
+    gstRateUpto: 5,
+    gstRateAbove: 18,
+    gstOnDelivery: true,
+    gstOnPlatformFee: true,
   });
 
   const [previewSubtotal, setPreviewSubtotal] = useState(399);
@@ -160,6 +184,20 @@ export default function DeliverySettingsPage() {
             'AMA YAAR Apparel HQ, Plot 42, Fashion Hub Complex, Okhla Phase III, New Delhi, India 110020',
           contactHours: data.contactHours || 'Monday – Saturday: 10:00 AM – 7:00 PM IST',
           contactHoursNote: data.contactHoursNote || 'Sunday: Closed for drop processing & maintenance',
+          platformFeeEnabled: data.platformFeeEnabled ?? false,
+          platformFeeType: data.platformFeeType === 'percent' ? 'percent' : 'flat',
+          platformFeeValue: data.platformFeeValue ?? 0,
+          platformFeeLabel: data.platformFeeLabel || 'Platform fee',
+          gstEnabled: data.gstEnabled !== false,
+          gstPriceMode: data.gstPriceMode === 'inclusive' ? 'inclusive' : 'exclusive',
+          gstin: data.gstin || '',
+          gstLegalName: data.gstLegalName || '',
+          gstStoreState: data.gstStoreState || 'Delhi',
+          gstSlabThreshold: data.gstSlabThreshold ?? 2500,
+          gstRateUpto: data.gstRateUpto ?? 5,
+          gstRateAbove: data.gstRateAbove ?? 18,
+          gstOnDelivery: data.gstOnDelivery !== false,
+          gstOnPlatformFee: data.gstOnPlatformFee !== false,
         });
       }
     } catch (err) {
@@ -310,6 +348,20 @@ export default function DeliverySettingsPage() {
         contactAddress: String(formData.contactAddress).trim(),
         contactHours: String(formData.contactHours).trim(),
         contactHoursNote: String(formData.contactHoursNote).trim(),
+        platformFeeEnabled: Boolean(formData.platformFeeEnabled),
+        platformFeeType: formData.platformFeeType === 'percent' ? 'percent' : 'flat',
+        platformFeeValue: Number(formData.platformFeeValue) || 0,
+        platformFeeLabel: String(formData.platformFeeLabel || 'Platform fee').trim(),
+        gstEnabled: Boolean(formData.gstEnabled),
+        gstPriceMode: formData.gstPriceMode === 'inclusive' ? 'inclusive' : 'exclusive',
+        gstin: String(formData.gstin || '').trim(),
+        gstLegalName: String(formData.gstLegalName || '').trim(),
+        gstStoreState: String(formData.gstStoreState || '').trim(),
+        gstSlabThreshold: Number(formData.gstSlabThreshold) || 0,
+        gstRateUpto: Number(formData.gstRateUpto) || 0,
+        gstRateAbove: Number(formData.gstRateAbove) || 0,
+        gstOnDelivery: Boolean(formData.gstOnDelivery),
+        gstOnPlatformFee: Boolean(formData.gstOnPlatformFee),
       };
 
       const res = await api.put('/settings/delivery', payload);
@@ -330,6 +382,12 @@ export default function DeliverySettingsPage() {
     !formData.isDeliveryFeeActive ||
     (formData.isFreeDeliveryEnabled && previewSubtotal >= formData.freeDeliveryThreshold);
   const calculatedFeeInPreview = isFreeInPreview ? 0 : Number(formData.deliveryCharge);
+  const previewNet = Math.max(0, Number(previewSubtotal) || 0);
+  const previewPlatformFee = formData.platformFeeEnabled
+    ? (formData.platformFeeType === 'percent'
+      ? Math.round((previewNet * Math.min(100, Number(formData.platformFeeValue) || 0)) / 100)
+      : Math.round(Number(formData.platformFeeValue) || 0))
+    : 0;
 
   if (loading) {
     return (
@@ -538,6 +596,201 @@ export default function DeliverySettingsPage() {
                 </div>
                 <p className="text-[10.5px] text-slate-500 mt-1">Shown on product details and checkout.</p>
               </div>
+
+              <div className="border-t border-slate-100 pt-5 space-y-4">
+                <h2 className="text-sm font-bold text-slate-900">Platform Fee</h2>
+                <div className="flex items-center justify-between p-3 rounded-lg bg-slate-50 border border-slate-200">
+                  <div>
+                    <p className="text-xs font-bold text-slate-900">Charge a platform fee</p>
+                    <p className="text-[11px] text-slate-500">Added on every order, after discounts and before the payable total.</p>
+                  </div>
+                  <label className="relative inline-flex items-center cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={formData.platformFeeEnabled}
+                      onChange={(e) => handleChange('platformFeeEnabled', e.target.checked)}
+                      className="sr-only peer"
+                    />
+                    <div className="w-11 h-6 bg-slate-300 peer-focus:outline-hidden rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Label on checkout</label>
+                    <input
+                      type="text"
+                      maxLength={40}
+                      value={formData.platformFeeLabel}
+                      onChange={(e) => handleChange('platformFeeLabel', e.target.value)}
+                      disabled={!formData.platformFeeEnabled}
+                      className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:border-indigo-600 focus:outline-hidden disabled:bg-slate-100 disabled:text-slate-400"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Fee type</label>
+                    <select
+                      value={formData.platformFeeType}
+                      onChange={(e) => handleChange('platformFeeType', e.target.value)}
+                      disabled={!formData.platformFeeEnabled}
+                      className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:border-indigo-600 focus:outline-hidden disabled:bg-slate-100 disabled:text-slate-400"
+                    >
+                      <option value="flat">Flat amount (₹)</option>
+                      <option value="percent">Percent of order</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      {formData.platformFeeType === 'percent' ? 'Percent' : 'Amount (₹)'}
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      max={formData.platformFeeType === 'percent' ? 100 : undefined}
+                      step={formData.platformFeeType === 'percent' ? '0.1' : '1'}
+                      value={formData.platformFeeValue}
+                      onChange={(e) => handleChange('platformFeeValue', e.target.value)}
+                      disabled={!formData.platformFeeEnabled}
+                      className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:border-indigo-600 focus:outline-hidden disabled:bg-slate-100 disabled:text-slate-400"
+                    />
+                    <p className="text-[10.5px] text-slate-500 mt-1">
+                      {formData.platformFeeType === 'percent'
+                        ? 'Taken from the item total after coupon discount.'
+                        : 'Same rupee amount on every order.'}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="border-t border-slate-100 pt-5 space-y-4">
+                <h2 className="text-sm font-bold text-slate-900">GST</h2>
+                <p className="text-[11px] text-slate-500">
+                  Readymade garments follow the Indian slab: one rate up to the price per piece, a higher rate above it. Same-state orders split into CGST and SGST. Other states are charged IGST. Exempt products are not taxed.
+                </p>
+                <div className="flex items-center justify-between p-3 rounded-lg bg-slate-50 border border-slate-200">
+                  <div>
+                    <p className="text-xs font-bold text-slate-900">Charge GST</p>
+                    <p className="text-[11px] text-slate-500">Turn this off and no GST is added anywhere.</p>
+                  </div>
+                  <label className="relative inline-flex items-center cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={formData.gstEnabled}
+                      onChange={(e) => handleChange('gstEnabled', e.target.checked)}
+                      className="sr-only peer"
+                    />
+                    <div className="w-11 h-6 bg-slate-300 peer-focus:outline-hidden rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
+                  </label>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">GSTIN</label>
+                    <input
+                      type="text"
+                      value={formData.gstin}
+                      onChange={(e) => handleChange('gstin', e.target.value.toUpperCase())}
+                      disabled={!formData.gstEnabled}
+                      placeholder="07AAAAA0000A1Z5"
+                      className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:border-indigo-600 focus:outline-hidden disabled:bg-slate-100"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Legal name</label>
+                    <input
+                      type="text"
+                      value={formData.gstLegalName}
+                      onChange={(e) => handleChange('gstLegalName', e.target.value)}
+                      disabled={!formData.gstEnabled}
+                      className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:border-indigo-600 focus:outline-hidden disabled:bg-slate-100"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Store state</label>
+                    <select
+                      value={formData.gstStoreState}
+                      onChange={(e) => handleChange('gstStoreState', e.target.value)}
+                      disabled={!formData.gstEnabled}
+                      className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:border-indigo-600 focus:outline-hidden disabled:bg-slate-100"
+                    >
+                      {GST_STATES.map((state) => (
+                        <option key={state} value={state}>{state}</option>
+                      ))}
+                    </select>
+                    <p className="text-[10.5px] text-slate-500 mt-1">Same state as the customer means CGST + SGST. Any other state means IGST.</p>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Prices</label>
+                    <select
+                      value={formData.gstPriceMode}
+                      onChange={(e) => handleChange('gstPriceMode', e.target.value)}
+                      disabled={!formData.gstEnabled}
+                      className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:border-indigo-600 focus:outline-hidden disabled:bg-slate-100"
+                    >
+                      <option value="exclusive">Add GST on top</option>
+                      <option value="inclusive">Prices already include GST</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Slab up to (₹ per piece)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={formData.gstSlabThreshold}
+                      onChange={(e) => handleChange('gstSlabThreshold', e.target.value)}
+                      disabled={!formData.gstEnabled}
+                      className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:border-indigo-600 focus:outline-hidden disabled:bg-slate-100"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Rate up to slab %</label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        step="0.1"
+                        value={formData.gstRateUpto}
+                        onChange={(e) => handleChange('gstRateUpto', e.target.value)}
+                        disabled={!formData.gstEnabled}
+                        className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:border-indigo-600 focus:outline-hidden disabled:bg-slate-100"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Rate above slab %</label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        step="0.1"
+                        value={formData.gstRateAbove}
+                        onChange={(e) => handleChange('gstRateAbove', e.target.value)}
+                        disabled={!formData.gstEnabled}
+                        className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:border-indigo-600 focus:outline-hidden disabled:bg-slate-100"
+                      />
+                    </div>
+                  </div>
+                </div>
+                <label className="flex items-start gap-2 text-xs text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={formData.gstOnDelivery}
+                    onChange={(e) => handleChange('gstOnDelivery', e.target.checked)}
+                    disabled={!formData.gstEnabled}
+                    className="mt-0.5"
+                  />
+                  <span>GST on delivery charges. Off means shipping is not taxed. On means it is taxed at the same rate as the taxable goods.</span>
+                </label>
+                <label className="flex items-start gap-2 text-xs text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={formData.gstOnPlatformFee}
+                    onChange={(e) => handleChange('gstOnPlatformFee', e.target.checked)}
+                    disabled={!formData.gstEnabled}
+                    className="mt-0.5"
+                  />
+                  <span>GST on the platform fee. Off means that fee is not taxed.</span>
+                </label>
+              </div>
             </form>
           </div>
 
@@ -580,9 +833,13 @@ export default function DeliverySettingsPage() {
                     {isFreeInPreview ? 'FREE' : `₹${calculatedFeeInPreview}`}
                   </span>
                 </div>
+                <div className="flex justify-between text-slate-600">
+                  <span>{formData.platformFeeLabel || 'Platform fee'}:</span>
+                  <span className="font-bold text-slate-800">₹{previewPlatformFee}</span>
+                </div>
                 <div className="pt-2 border-t border-slate-100 flex justify-between font-bold text-slate-900">
                   <span>Total Payable:</span>
-                  <span className="text-indigo-600 font-extrabold">₹{previewSubtotal + calculatedFeeInPreview}</span>
+                  <span className="text-indigo-600 font-extrabold">₹{previewSubtotal + calculatedFeeInPreview + previewPlatformFee}</span>
                 </div>
               </div>
             </div>

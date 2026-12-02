@@ -14,12 +14,23 @@ import {
   ExternalLink,
   CheckCircle2,
   Package,
+  Users,
+  Wallet,
+  X,
 } from 'lucide-react';
 import { logout } from '../features/auth/authSlice';
 import AdminLogo from './AdminLogo';
 import socket, { joinAdminRoom } from '../lib/socket';
 import api from '../lib/axios';
 import { STORE_URL } from '../utils/storeUrl';
+import {
+  denyAudioPermission,
+  getAudioPermission,
+  grantAudioPermission,
+  playNotificationSound,
+  startOrderAlarm,
+  stopOrderAlarm,
+} from '../utils/notificationSound';
 
 export default function Topbar({ onMenuClick }) {
   const dispatch = useDispatch();
@@ -31,9 +42,13 @@ export default function Topbar({ onMenuClick }) {
   const [searchQuery, setSearchQuery] = useState('');
 
   const [notificationsList, setNotificationsList] = useState([]);
+  const [liveAlert, setLiveAlert] = useState(null);
+  const [audioPromptOpen, setAudioPromptOpen] = useState(() => !getAudioPermission());
+  const [soundAllowed, setSoundAllowed] = useState(() => getAudioPermission() === 'granted');
 
   const menuRef = useRef(null);
   const notifRef = useRef(null);
+  const orderAlarmRef = useRef(false);
 
   // Load real notifications from backend on mount
   useEffect(() => {
@@ -61,6 +76,19 @@ export default function Topbar({ onMenuClick }) {
     fetchNotifications();
   }, []);
 
+  const allowNotificationSound = async () => {
+    await grantAudioPermission();
+    setSoundAllowed(true);
+    setAudioPromptOpen(false);
+    if (orderAlarmRef.current) startOrderAlarm();
+  };
+
+  const blockNotificationSound = () => {
+    denyAudioPermission();
+    setSoundAllowed(false);
+    setAudioPromptOpen(false);
+  };
+
   const formatRelativeTime = (dateStr) => {
     if (!dateStr) return 'Just now';
     const diff = Math.floor((new Date() - new Date(dateStr)) / 1000);
@@ -73,10 +101,29 @@ export default function Topbar({ onMenuClick }) {
   useEffect(() => {
     joinAdminRoom();
 
+    const showAlert = (alert) => {
+      if (alert.kind === 'order') {
+        orderAlarmRef.current = true;
+        if (getAudioPermission() === 'granted') startOrderAlarm();
+        else setAudioPromptOpen(true);
+      } else {
+        playNotificationSound();
+      }
+      setLiveAlert(alert);
+    };
+
     const handleNewOrder = (data) => {
+      const alert = {
+        id: `order-${data.orderId || Date.now()}`,
+        kind: 'order',
+        title: `New order #${data.orderNumber || ''}`,
+        message: `${data.customerName || 'Customer'} placed an order for ₹${data.total ?? 0}`,
+        to: '/orders',
+      };
+      showAlert(alert);
       setNotificationsList((prev) => [
         {
-          id: Date.now(),
+          id: alert.id,
           title: `New Order: #${data.orderNumber} (₹${data.total})`,
           message: `${data.customerName || 'Customer'} placed an order`,
           time: 'Just now',
@@ -87,28 +134,114 @@ export default function Topbar({ onMenuClick }) {
       ]);
     };
 
-    const handleAdminNotif = (data) => {
+    const handleNewCreator = (data) => {
+      const handle = data.handle ? ` @${data.handle}` : '';
+      const alert = {
+        id: `creator-${data.creatorId || Date.now()}`,
+        kind: 'creator',
+        title: 'New creator application',
+        message: `${data.name || 'A creator'}${handle} just applied`,
+        to: '/creators',
+      };
+      showAlert(alert);
       setNotificationsList((prev) => [
         {
-          id: Date.now(),
-          title: data.title || 'New Admin Alert',
-          message: data.message || '',
+          id: alert.id,
+          title: `New creator: ${data.name || 'Application'}`,
+          message: alert.message,
           time: 'Just now',
-          icon: Sparkles,
+          icon: Users,
           unread: true,
         },
         ...prev.slice(0, 19),
       ]);
     };
 
+    const handleNewPayout = (data) => {
+      const count = Number(data.pendingCount) || 1;
+      const alert = {
+        id: `payout-${data.payoutId || Date.now()}`,
+        kind: 'payout',
+        title: `Payout request ₹${data.amount ?? 0}`,
+        message: `${data.name || 'A creator'} requested a payout. ${count} request${count === 1 ? '' : 's'} waiting.`,
+        to: '/creators',
+        tab: 'payouts',
+        count,
+      };
+      showAlert(alert);
+      setNotificationsList((prev) => [
+        {
+          id: alert.id,
+          title: `Payout request: ₹${data.amount} (${data.name || 'Creator'})`,
+          message: alert.message,
+          time: 'Just now',
+          icon: Wallet,
+          unread: true,
+          to: '/creators',
+          tab: 'payouts',
+        },
+        ...prev.slice(0, 19),
+      ]);
+    };
+
+    const handleAdminNotif = (data) => {
+      const title = data.title || 'New Admin Alert';
+      const isPayout = /payout/i.test(title);
+      const isCreator = /creator/i.test(title);
+      const isOrder = /order/i.test(title);
+      if (!isCreator && !isOrder && !isPayout) playNotificationSound();
+      setNotificationsList((prev) => [
+        {
+          id: Date.now(),
+          title,
+          message: data.message || '',
+          time: 'Just now',
+          icon: isPayout ? Wallet : isCreator ? Users : isOrder ? Package : Sparkles,
+          unread: true,
+          to: isPayout || isCreator ? '/creators' : isOrder ? '/orders' : '/activity',
+          tab: isPayout ? 'payouts' : undefined,
+        },
+        ...prev.slice(0, 19),
+      ]);
+    };
+
     socket.on('order_placed', handleNewOrder);
+    socket.on('creator_applied', handleNewCreator);
+    socket.on('payout_requested', handleNewPayout);
     socket.on('new_admin_notification', handleAdminNotif);
 
     return () => {
       socket.off('order_placed', handleNewOrder);
+      socket.off('creator_applied', handleNewCreator);
+      socket.off('payout_requested', handleNewPayout);
       socket.off('new_admin_notification', handleAdminNotif);
     };
   }, []);
+
+  useEffect(() => {
+    if (!liveAlert || liveAlert.kind === 'order' || liveAlert.kind === 'payout') return undefined;
+    const timer = setTimeout(() => setLiveAlert(null), 8000);
+    return () => clearTimeout(timer);
+  }, [liveAlert]);
+
+  useEffect(() => () => stopOrderAlarm(), []);
+
+  const dismissLiveAlert = ({ stopRing = false } = {}) => {
+    if (stopRing || liveAlert?.kind === 'order') {
+      orderAlarmRef.current = false;
+      stopOrderAlarm();
+    }
+    setLiveAlert(null);
+  };
+
+  const openAlert = (alert) => {
+    if (alert?.tab === 'payouts') {
+      sessionStorage.setItem('ama-admin:creators.tab', JSON.stringify('payouts'));
+      window.dispatchEvent(new Event('ama-open-payouts'));
+    }
+    dismissLiveAlert({ stopRing: true });
+    if (alert?.to) navigate(alert.to);
+  };
 
   const unreadCount = notificationsList.filter((n) => n.unread).length;
 
@@ -198,10 +331,12 @@ export default function Topbar({ onMenuClick }) {
             title="Notifications"
           >
             <Bell className="h-5 w-5" />
-            <span className="absolute right-1.5 top-1.5 flex h-1.5 w-1.5">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-rose-400 opacity-75" />
-              <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-rose-500" />
-            </span>
+            {unreadCount > 0 && (
+              <span className="absolute right-1.5 top-1.5 flex h-1.5 w-1.5">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-rose-400 opacity-75" />
+                <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-rose-500" />
+              </span>
+            )}
           </button>
 
           {notifOpen && (
@@ -215,6 +350,15 @@ export default function Topbar({ onMenuClick }) {
                     </span>
                   )}
                 </div>
+                {!soundAllowed && (
+                  <button
+                    type="button"
+                    onClick={allowNotificationSound}
+                    className="mr-2 text-[11px] font-semibold text-slate-500 hover:text-indigo-600 hover:underline cursor-pointer"
+                  >
+                    Enable sound
+                  </button>
+                )}
                 <button
                   onClick={async () => {
                     try {
@@ -241,8 +385,20 @@ export default function Topbar({ onMenuClick }) {
                         key={n.id}
                         onClick={() => {
                           setNotifOpen(false);
+                          if (n.tab === 'payouts' || (n.title || '').toLowerCase().includes('payout')) {
+                            sessionStorage.setItem('ama-admin:creators.tab', JSON.stringify('payouts'));
+                            window.dispatchEvent(new Event('ama-open-payouts'));
+                            navigate('/creators');
+                            return;
+                          }
+                          if (n.to) {
+                            navigate(n.to);
+                            return;
+                          }
                           const t = (n.title || '').toLowerCase();
-                          if (t.includes('order')) {
+                          if (t.includes('creator')) {
+                            navigate('/creators');
+                          } else if (t.includes('order')) {
                             navigate('/orders');
                           } else if (t.includes('user') || t.includes('customer') || t.includes('login')) {
                             navigate('/customers');
@@ -336,6 +492,105 @@ export default function Topbar({ onMenuClick }) {
         </div>
 
       </div>
+
+      {liveAlert && (
+        <div className="pointer-events-none fixed inset-0 z-[70] flex items-center justify-center p-4">
+        <div
+          className="pointer-events-auto w-[min(100%-2rem,24rem)] rounded-xl border border-slate-200 bg-white p-4 shadow-2xl"
+          style={{ animation: 'ay-popup-in 280ms cubic-bezier(0.16, 1, 0.3, 1) both' }}
+        >
+          <style>{`@keyframes ay-popup-in { 0% { opacity: 0; transform: translateY(10px) scale(0.94); } 100% { opacity: 1; transform: translateY(0) scale(1); } }`}</style>
+          <div className="flex items-start gap-3">
+            <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${
+              liveAlert.kind === 'order'
+                ? 'bg-emerald-50 text-emerald-600'
+                : liveAlert.kind === 'payout'
+                  ? 'bg-indigo-50 text-indigo-600'
+                  : 'bg-amber-50 text-amber-600'
+            }`}>
+              {liveAlert.kind === 'order' ? <Package className="h-5 w-5" /> : liveAlert.kind === 'payout' ? <Wallet className="h-5 w-5" /> : <Users className="h-5 w-5" />}
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">
+                {liveAlert.kind === 'order' ? 'New order' : liveAlert.kind === 'payout' ? 'Payout request' : 'New creator'}
+              </p>
+              <p className="mt-0.5 text-sm font-bold text-slate-900">{liveAlert.title}</p>
+              <p className="mt-0.5 text-xs text-slate-500">{liveAlert.message}</p>
+              {liveAlert.kind === 'payout' && (
+                <p className="mt-2 inline-flex rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-black text-indigo-700">
+                  {liveAlert.count} waiting
+                </p>
+              )}
+              <div className="mt-3 flex items-center gap-2">
+                {liveAlert.kind === 'order' && (
+                  <button
+                    type="button"
+                    onClick={() => dismissLiveAlert({ stopRing: true })}
+                    className="rounded-md bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-700"
+                  >
+                    Stop ring
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => openAlert(liveAlert)}
+                  className="text-xs font-bold text-indigo-600 hover:underline"
+                >
+                  Open
+                </button>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => dismissLiveAlert({ stopRing: true })}
+              className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+              aria-label="Dismiss alert"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+        </div>
+      )}
+
+      {audioPromptOpen && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/40 p-4">
+          <div
+            className="w-full max-w-sm rounded-xl bg-white p-5 shadow-2xl ring-1 ring-slate-200"
+            style={{ animation: 'ay-popup-in 280ms cubic-bezier(0.16, 1, 0.3, 1) both' }}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="audio-permission-title"
+          >
+            <style>{`@keyframes ay-popup-in { 0% { opacity: 0; transform: translateY(10px) scale(0.94); } 100% { opacity: 1; transform: translateY(0) scale(1); } }`}</style>
+            <div className="flex h-11 w-11 items-center justify-center rounded-full bg-indigo-50 text-indigo-600">
+              <Bell className="h-5 w-5" />
+            </div>
+            <h2 id="audio-permission-title" className="mt-3 text-base font-bold text-slate-900">
+              Allow notification sounds?
+            </h2>
+            <p className="mt-1.5 text-sm text-slate-500">
+              AMA YAAR Admin wants to play a sound each time a new notification arrives.
+            </p>
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={blockNotificationSound}
+                className="rounded-md px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100"
+              >
+                Don&apos;t allow
+              </button>
+              <button
+                type="button"
+                onClick={allowNotificationSound}
+                className="rounded-md bg-indigo-600 px-3 py-2 text-xs font-bold text-white hover:bg-indigo-700"
+              >
+                Allow
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </header>
   );
 }

@@ -13,13 +13,12 @@ import {
   Percent,
   AlertCircle,
   Building2,
-  Check,
   ChevronRight,
   Star,
   X,
-  PackagePlus,
 } from 'lucide-react';
 import api from '../../../lib/axios';
+import socket from '../../../lib/socket';
 import DataTable from '../../../components/DataTable';
 import Pagination from '../../../components/Pagination';
 import useSessionState from '../../../hooks/useSessionState';
@@ -41,36 +40,64 @@ export default function CreatorsListPage() {
   const [settingsSaved, setSettingsSaved] = useState(false);
   const [couponReissuing, setCouponReissuing] = useState(false);
   const [pendingCouponRequests, setPendingCouponRequests] = useState(0);
+  const [pendingPayoutRequests, setPendingPayoutRequests] = useState(0);
   const [actionError, setActionError] = useState('');
 
-  // Featured Products panel (inside creator modal)
-  const [featuredTab, setFeaturedTab] = useState('view'); // 'view' | 'add'
+  // Products this creator is allowed to sell
   const [allProducts, setAllProducts] = useState([]);
   const [productsLoading, setProductsLoading] = useState(false);
   const [productSearch, setProductSearch] = useState('');
   const [featuredSaving, setFeaturedSaving] = useState(false);
-  const [pendingFeatured, setPendingFeatured] = useState([]); // array of product objects
+  const [pendingFeatured, setPendingFeatured] = useState([]);
+  const [productStatMap, setProductStatMap] = useState({});
 
   const openCreatorModal = (c) => {
-    setSelectedCreator(c);
-    setFeaturedTab('view');
+    setSelectedCreator({
+      ...c,
+      customerDiscountRate: c.customerDiscountRate ?? 10,
+      couponUsageLimit: c.couponUsageLimit || c.couponStatus?.usageLimit || 10,
+    });
     setProductSearch('');
     setActionError('');
     setSettingsSaved(false);
-    // Seed pending from existing featuredProducts on creator
     setPendingFeatured(Array.isArray(c.featuredProducts) ? c.featuredProducts : []);
+    fetchAllProducts();
+    fetchProductStats(c._id);
   };
 
   const fetchAllProducts = async () => {
-    if (allProducts.length > 0) return; // cached
+    if (allProducts.length > 0) return;
     try {
       setProductsLoading(true);
-      const res = await api.get('/products', { params: { limit: 100, page: 1 } });
-      setAllProducts(res.data?.data?.products || res.data?.data || []);
+      const collected = [];
+      let page = 1;
+      let pages = 1;
+      while (page <= pages && page <= 5) {
+        const res = await api.get('/products', { params: { limit: 100, page } });
+        const batch = res.data?.data?.products || res.data?.data || [];
+        collected.push(...(Array.isArray(batch) ? batch : []));
+        pages = res.data?.data?.pagination?.pages || 1;
+        page += 1;
+      }
+      setAllProducts(collected);
     } catch (err) {
       console.error('Failed to load products:', err.message);
     } finally {
       setProductsLoading(false);
+    }
+  };
+
+  const fetchProductStats = async (creatorId) => {
+    try {
+      const res = await api.get(`/creators/admin/${creatorId}/product-stats`);
+      const rows = res.data?.data?.products || [];
+      const map = {};
+      rows.forEach((row) => {
+        map[row._id] = row;
+      });
+      setProductStatMap(map);
+    } catch (err) {
+      setProductStatMap({});
     }
   };
 
@@ -110,6 +137,7 @@ export default function CreatorsListPage() {
       });
       setCreators(res.data?.data?.creators || []);
       setPendingCouponRequests(res.data?.data?.pendingCouponRequests || 0);
+      setPendingPayoutRequests(res.data?.data?.pendingPayoutRequests || 0);
       setPagination(res.data?.data?.pagination || { page: 1, limit: 15, total: 0, pages: 1 });
     } catch (err) {
       console.error('Failed to load creators:', err.message);
@@ -125,6 +153,7 @@ export default function CreatorsListPage() {
         params: { page, limit: 15 },
       });
       setPayouts(res.data?.data?.payouts || []);
+      setPendingPayoutRequests(res.data?.data?.pendingPayoutRequests || 0);
       setPagination(res.data?.data?.pagination || { page: 1, limit: 15, total: 0, pages: 1 });
     } catch (err) {
       console.error('Failed to load payouts:', err.message);
@@ -141,10 +170,25 @@ export default function CreatorsListPage() {
     }
   }, [tab, statusFilter, search, page]);
 
+  useEffect(() => {
+    const onPayout = (data) => {
+      setPendingPayoutRequests(data?.pendingCount || 0);
+      if (tab === 'payouts') fetchPayouts();
+    };
+    const openPayouts = () => setTab('payouts');
+    socket.on('payout_requested', onPayout);
+    window.addEventListener('ama-open-payouts', openPayouts);
+    return () => {
+      socket.off('payout_requested', onPayout);
+      window.removeEventListener('ama-open-payouts', openPayouts);
+    };
+  }, [tab]);
+
   const handleSaveSettings = async () => {
     if (!selectedCreator) return;
     const commissionRate = Number(selectedCreator.commissionRate);
     const customerDiscountRate = Number(selectedCreator.customerDiscountRate);
+    const couponUsageLimit = Number(selectedCreator.couponUsageLimit);
     if (!Number.isFinite(commissionRate) || commissionRate < 0 || commissionRate > 100) {
       setActionError('Commission rate must be between 0 and 100.');
       setSettingsSaved(false);
@@ -152,6 +196,11 @@ export default function CreatorsListPage() {
     }
     if (!Number.isFinite(customerDiscountRate) || customerDiscountRate < 0 || customerDiscountRate > 100) {
       setActionError('Customer discount must be between 0 and 100.');
+      setSettingsSaved(false);
+      return;
+    }
+    if (!Number.isInteger(couponUsageLimit) || couponUsageLimit < 1) {
+      setActionError('Coupon uses must be a whole number of at least 1.');
       setSettingsSaved(false);
       return;
     }
@@ -163,6 +212,7 @@ export default function CreatorsListPage() {
       const res = await api.patch(`/creators/admin/${selectedCreator._id}/settings`, {
         commissionRate,
         customerDiscountRate,
+        couponUsageLimit,
       });
       const saved = res.data?.data;
       if (saved) {
@@ -170,6 +220,7 @@ export default function CreatorsListPage() {
           ...prev,
           commissionRate: saved.commissionRate,
           customerDiscountRate: saved.customerDiscountRate,
+          couponUsageLimit: saved.couponUsageLimit,
         }));
       }
       setSettingsSaved(true);
@@ -183,14 +234,24 @@ export default function CreatorsListPage() {
 
   const handleReissueCoupon = async () => {
     if (!selectedCreator) return;
+    const couponUsageLimit = Number(selectedCreator.couponUsageLimit);
+    if (!Number.isInteger(couponUsageLimit) || couponUsageLimit < 1) {
+      setActionError('Coupon uses must be a whole number of at least 1.');
+      return;
+    }
     try {
       setCouponReissuing(true);
       setActionError('');
-      const res = await api.post(`/creators/admin/${selectedCreator._id}/reissue-coupon`);
+      const res = await api.post(`/creators/admin/${selectedCreator._id}/reissue-coupon`, {
+        couponUsageLimit,
+        customerDiscountRate: Number(selectedCreator.customerDiscountRate),
+      });
       const saved = res.data?.data || {};
       setSelectedCreator((prev) => ({
         ...prev,
         couponCode: saved.couponCode || prev.couponCode,
+        couponUsageLimit: saved.couponUsageLimit || couponUsageLimit,
+        customerDiscountRate: saved.customerDiscountRate ?? prev.customerDiscountRate,
         couponRequestStatus: 'none',
         couponRequestReason: '',
         couponStatus: saved.couponStatus || { state: 'active', label: 'active', requestStatus: 'none' },
@@ -212,6 +273,7 @@ export default function CreatorsListPage() {
         rejectionReason: reason,
         commissionRate: selectedCreator?.commissionRate,
         customerDiscountRate: selectedCreator?.customerDiscountRate,
+        couponUsageLimit: selectedCreator?.couponUsageLimit,
       });
       setSelectedCreator(null);
       fetchCreators();
@@ -252,14 +314,27 @@ export default function CreatorsListPage() {
           <p className="text-xs text-slate-500 mt-0.5">
             Manage creator applications, commission rules, attributed conversions, and bank payouts.
           </p>
-          {pendingCouponRequests > 0 && (
-            <button
-              type="button"
-              onClick={() => { setTab('creators'); setStatusFilter('coupon_requested'); setPage(1); }}
-              className="mt-2 inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-800"
-            >
-              {pendingCouponRequests} coupon request{pendingCouponRequests === 1 ? '' : 's'} waiting
-            </button>
+          {(pendingCouponRequests > 0 || pendingPayoutRequests > 0) && (
+            <div className="mt-2 flex flex-wrap gap-2">
+              {pendingCouponRequests > 0 && (
+                <button
+                  type="button"
+                  onClick={() => { setTab('creators'); setStatusFilter('coupon_requested'); setPage(1); }}
+                  className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-800"
+                >
+                  {pendingCouponRequests} coupon request{pendingCouponRequests === 1 ? '' : 's'} waiting
+                </button>
+              )}
+              {pendingPayoutRequests > 0 && (
+                <button
+                  type="button"
+                  onClick={() => { setTab('payouts'); setPage(1); }}
+                  className="inline-flex items-center rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-bold text-indigo-800"
+                >
+                  {pendingPayoutRequests} payout request{pendingPayoutRequests === 1 ? '' : 's'} waiting
+                </button>
+              )}
+            </div>
           )}
         </div>
 
@@ -275,11 +350,16 @@ export default function CreatorsListPage() {
           </button>
           <button
             onClick={() => { setTab('payouts'); setPage(1); }}
-            className={`rounded-lg px-4 py-1.5 text-xs font-bold transition ${
+            className={`inline-flex items-center rounded-lg px-4 py-1.5 text-xs font-bold transition ${
               tab === 'payouts' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
             }`}
           >
             Payout Requests
+            {pendingPayoutRequests > 0 && (
+              <span className="ml-1.5 inline-flex min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-black text-white">
+                {pendingPayoutRequests}
+              </span>
+            )}
           </button>
         </div>
       </div>
@@ -357,6 +437,7 @@ export default function CreatorsListPage() {
                         {c.couponCode && (
                           <span className="block font-mono text-[10px] text-amber-600 font-bold mt-0.5">
                             {c.couponCode}
+                            {c.couponStatus?.usageLimit > 0 ? ` · ${c.couponStatus.usedCount || 0}/${c.couponStatus.usageLimit}` : ''}
                           </span>
                         )}
                       </td>
@@ -532,6 +613,9 @@ export default function CreatorsListPage() {
                 <span className="font-mono font-bold text-amber-600">{selectedCreator.couponCode || 'Not set'}</span>
                 <span className="block text-[10px] font-bold uppercase text-slate-400 mt-1">
                   {selectedCreator.couponStatus?.label || 'unknown'}
+                  {selectedCreator.couponStatus?.usageLimit > 0
+                    ? ` · ${selectedCreator.couponStatus.usedCount || 0}/${selectedCreator.couponStatus.usageLimit} uses`
+                    : ''}
                 </span>
               </div>
             </div>
@@ -544,8 +628,8 @@ export default function CreatorsListPage() {
                 </p>
                 <p className="text-[11px] text-amber-800">
                   {selectedCreator.couponRequestStatus === 'pending'
-                    ? `${selectedCreator.name} asked for a new coupon${selectedCreator.couponRequestedAt ? ` on ${new Date(selectedCreator.couponRequestedAt).toLocaleString()}` : ''}.`
-                    : 'This code cannot be used at checkout until it is reissued.'}
+                    ? `${selectedCreator.name} asked for a new coupon${selectedCreator.couponRequestedAt ? ` on ${new Date(selectedCreator.couponRequestedAt).toLocaleString()}` : ''}. Approving creates a new code with the coupon uses below.`
+                    : 'This code cannot be used at checkout. Issuing a coupon creates a new code with the coupon uses below.'}
                 </p>
                 {selectedCreator.status === 'approved' && (
                   <button
@@ -554,7 +638,7 @@ export default function CreatorsListPage() {
                     onClick={handleReissueCoupon}
                     className="rounded-lg bg-slate-900 hover:bg-black text-white px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider disabled:opacity-50"
                   >
-                    {couponReissuing ? 'Reissuing...' : 'Reissue coupon'}
+                    {couponReissuing ? 'Issuing...' : 'Approve new coupon'}
                   </button>
                 )}
               </div>
@@ -568,7 +652,7 @@ export default function CreatorsListPage() {
             )}
 
             {/* Commission Settings Inputs */}
-            <div className="grid grid-cols-2 gap-3 pt-2 border-t border-slate-100">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-slate-100">
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 mb-1">Commission Rate (%)</label>
                 <input
@@ -585,10 +669,26 @@ export default function CreatorsListPage() {
                 <label className="block text-[11px] font-bold text-slate-700 mb-1">Customer Discount (%)</label>
                 <input
                   type="number"
-                  value={selectedCreator.customerDiscountRate ?? 5}
+                  min="0"
+                  max="100"
+                  value={selectedCreator.customerDiscountRate ?? 10}
                   onChange={(e) => {
                     setSettingsSaved(false);
                     setSelectedCreator({ ...selectedCreator, customerDiscountRate: Number(e.target.value) });
+                  }}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-800"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">Coupon uses</label>
+                <input
+                  type="number"
+                  min="1"
+                  step="1"
+                  value={selectedCreator.couponUsageLimit ?? 10}
+                  onChange={(e) => {
+                    setSettingsSaved(false);
+                    setSelectedCreator({ ...selectedCreator, couponUsageLimit: Number(e.target.value) });
                   }}
                   className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-800"
                 />
@@ -597,8 +697,8 @@ export default function CreatorsListPage() {
             <div className="flex items-center justify-between gap-3">
               <p className="text-[10px] text-slate-400">
                 {selectedCreator.status === 'approved'
-                  ? 'Saving also updates this creator’s live coupon discount.'
-                  : 'Saved rates apply when this creator is approved.'}
+                  ? 'Saving updates the live coupon discount and how many times it can be used. Approving a request creates a new code with these uses.'
+                  : 'Saved rates and uses apply when this creator is approved. The first coupon starts with these uses.'}
               </p>
               <button
                 type="button"
@@ -610,116 +710,102 @@ export default function CreatorsListPage() {
               </button>
             </div>
 
-            {/* Pinned Featured Drops */}
+            {/* Products this creator can sell */}
             <div className="pt-3 border-t border-slate-100 space-y-2.5">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-3">
                 <div>
                   <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
                     <Star className="h-3.5 w-3.5 text-amber-500" />
-                    Pinned Featured Drops ({pendingFeatured.length})
+                    Products this creator can sell ({pendingFeatured.length})
                   </span>
                   <p className="text-[10px] text-slate-400">
-                    Highlighted at the top of this creator&apos;s Studio above the general catalog.
+                    Check a product to assign it. Uncheck to remove it. Each product keeps its own sales record.
                   </p>
                 </div>
-                {featuredTab === 'view' ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setFeaturedTab('add');
-                      fetchAllProducts();
-                    }}
-                    className="inline-flex items-center gap-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 px-2.5 py-1.5 text-[11px] font-bold transition"
-                  >
-                    <PackagePlus className="h-3.5 w-3.5" />
-                    {pendingFeatured.length > 0 ? 'Edit Drops' : 'Pin Drops'}
-                  </button>
-                ) : (
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPendingFeatured(Array.isArray(selectedCreator.featuredProducts) ? selectedCreator.featuredProducts : []);
-                        setFeaturedTab('view');
-                      }}
-                      className="rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-50"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      disabled={featuredSaving}
-                      onClick={async () => {
-                        await handleSaveFeatured();
-                        fetchCreators();
-                      }}
-                      className="rounded-lg bg-slate-900 hover:bg-black text-white px-3 py-1 text-[11px] font-bold transition disabled:opacity-50"
-                    >
-                      {featuredSaving ? 'Saving...' : 'Save Drops'}
-                    </button>
-                  </div>
-                )}
+                <button
+                  type="button"
+                  disabled={featuredSaving}
+                  onClick={async () => {
+                    await handleSaveFeatured();
+                    fetchCreators();
+                  }}
+                  className="shrink-0 rounded-lg bg-slate-900 hover:bg-black text-white px-3 py-1.5 text-[11px] font-bold transition disabled:opacity-50"
+                >
+                  {featuredSaving ? 'Saving...' : 'Save products'}
+                </button>
               </div>
 
-              {featuredTab === 'view' ? (
-                pendingFeatured.length === 0 ? (
-                  <p className="text-[11px] text-slate-400 italic">
-                    No specific drops pinned. Creator sees the default trending catalog.
-                  </p>
-                ) : (
-                  <div className="flex flex-wrap gap-1.5">
-                    {pendingFeatured.map((p) => (
-                      <span
-                        key={p._id}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700"
-                      >
-                        {p.name}
-                        <span className="text-slate-400">₹{p.price}</span>
-                      </span>
-                    ))}
-                  </div>
-                )
-              ) : (
-                <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
-                  <div className="relative">
+              <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                <div className="flex items-center gap-2">
+                  <div className="relative flex-1">
                     <Search className="h-3.5 w-3.5 absolute left-2.5 top-2.5 text-slate-400" />
                     <input
                       type="text"
                       value={productSearch}
                       onChange={(e) => setProductSearch(e.target.value)}
-                      placeholder="Search products to pin..."
+                      placeholder="Search products..."
                       className="w-full rounded-lg border border-slate-200 bg-white pl-8 pr-3 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-slate-900"
                     />
                   </div>
-                  <div className="max-h-40 overflow-y-auto divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
-                    {productsLoading ? (
-                      <p className="p-3 text-center text-[11px] text-slate-400">Loading products...</p>
-                    ) : (
-                      allProducts
-                        .filter((p) => !productSearch || p.name?.toLowerCase().includes(productSearch.toLowerCase()))
-                        .map((p) => {
-                          const isPinned = pendingFeatured.some((item) => item._id === p._id);
-                          return (
-                            <button
-                              key={p._id}
-                              type="button"
-                              onClick={() => togglePending(p)}
-                              className={`w-full flex items-center justify-between px-3 py-2 text-left text-xs transition ${
-                                isPinned ? 'bg-amber-50/70 font-semibold text-slate-900' : 'hover:bg-slate-50 text-slate-700'
-                              }`}
-                            >
-                              <span className="truncate pr-2">{p.name}</span>
-                              <span className="flex items-center gap-2 shrink-0">
-                                <span className="text-[11px] text-slate-400">₹{p.price}</span>
-                                {isPinned && <Check className="h-3.5 w-3.5 text-amber-600" />}
-                              </span>
-                            </button>
-                          );
-                        })
-                    )}
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const visible = allProducts.filter((p) => !productSearch || p.name?.toLowerCase().includes(productSearch.toLowerCase()));
+                      const visibleIds = new Set(visible.map((p) => p._id));
+                      const allChecked = visible.length > 0 && visible.every((p) => pendingFeatured.some((item) => item._id === p._id));
+                      if (allChecked) {
+                        setPendingFeatured((prev) => prev.filter((p) => !visibleIds.has(p._id)));
+                      } else {
+                        setPendingFeatured((prev) => {
+                          const ids = new Set(prev.map((p) => p._id));
+                          return [...prev, ...visible.filter((p) => !ids.has(p._id))];
+                        });
+                      }
+                    }}
+                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-600 hover:bg-slate-50"
+                  >
+                    Toggle shown
+                  </button>
                 </div>
-              )}
+                <div className="max-h-56 overflow-y-auto divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
+                  {productsLoading ? (
+                    <p className="p-3 text-center text-[11px] text-slate-400">Loading products...</p>
+                  ) : (
+                    [...allProducts]
+                      .filter((p) => !productSearch || p.name?.toLowerCase().includes(productSearch.toLowerCase()))
+                      .sort((a, b) => {
+                        const aOn = pendingFeatured.some((item) => item._id === a._id);
+                        const bOn = pendingFeatured.some((item) => item._id === b._id);
+                        if (aOn !== bOn) return aOn ? -1 : 1;
+                        return String(a.name || '').localeCompare(String(b.name || ''));
+                      })
+                      .map((p) => {
+                        const isAssigned = pendingFeatured.some((item) => item._id === p._id);
+                        const stat = productStatMap[p._id];
+                        return (
+                          <label
+                            key={p._id}
+                            className={`flex items-center gap-2 px-3 py-2 text-xs cursor-pointer ${
+                              isAssigned ? 'bg-amber-50/80 text-slate-900' : 'hover:bg-slate-50 text-slate-700'
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={isAssigned}
+                              onChange={() => togglePending(p)}
+                              className="h-3.5 w-3.5 accent-slate-900"
+                            />
+                            <span className="truncate flex-1">{p.name}</span>
+                            <span className="shrink-0 text-[11px] text-slate-400">₹{p.price}</span>
+                            <span className="shrink-0 w-28 text-right text-[10px] text-slate-500">
+                              {stat?.orders ? `${stat.orders} orders · ₹${stat.sales}` : 'No sales yet'}
+                            </span>
+                          </label>
+                        );
+                      })
+                  )}
+                </div>
+              </div>
             </div>
 
             {/* Action Buttons */}

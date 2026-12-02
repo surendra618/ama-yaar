@@ -61,15 +61,18 @@ export default function ToastContainer() {
   return (
     <div
       aria-live="polite"
-      className="fixed bottom-5 left-1/2 -translate-x-1/2 z-[9999] flex flex-col items-center gap-2 w-full max-w-md px-4 pointer-events-none"
+      className="pointer-events-none fixed inset-0 z-[9999] flex items-center justify-center p-4"
     >
+      <style>{`@keyframes ay-popup-in { 0% { opacity: 0; transform: translateY(10px) scale(0.94); } 100% { opacity: 1; transform: translateY(0) scale(1); } }`}</style>
+      <div className="flex w-full max-w-md flex-col items-center gap-2">
       {toasts.map((item) => {
         const style = STYLE_MAP[item.type] || STYLE_MAP.info;
         return (
           <div
             key={item.id}
             role="status"
-            className={`pointer-events-auto w-full flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs font-semibold backdrop-blur-md transition-all duration-200 ${style.container}`}
+            style={{ animation: 'ay-popup-in 280ms cubic-bezier(0.16, 1, 0.3, 1) both' }}
+            className={`pointer-events-auto w-full flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs font-semibold backdrop-blur-md ${style.container}`}
           >
             <div className="flex items-center gap-2.5 min-w-0">
               {style.icon}
@@ -86,6 +89,7 @@ export default function ToastContainer() {
           </div>
         );
       })}
+      </div>
     </div>
   );
 }

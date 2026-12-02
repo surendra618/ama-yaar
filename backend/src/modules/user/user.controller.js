@@ -33,11 +33,6 @@ const remove = asyncHandler(async (req, res) => {
   res.status(200).json(new ApiResponse(200, null, 'User deleted'));
 });
 
-const changePassword = asyncHandler(async (req, res) => {
-  const result = await service.changePassword(req.user.id, req.body);
-  res.status(200).json(new ApiResponse(200, result, 'Password changed successfully'));
-});
-
 const createAdmin = asyncHandler(async (req, res) => {
   const isAllowed = req.user.isSuperAdmin || req.user.role === 'admin' || (req.user.email && req.user.email.toLowerCase() === (process.env.ADMIN_SEED_EMAIL || '').toLowerCase());
   if (!isAllowed) {
@@ -58,4 +53,4 @@ const updateRole = asyncHandler(async (req, res) => {
   res.status(200).json(new ApiResponse(200, item, 'User role updated'));
 });
 
-module.exports = { list, getById, getProfile, updateProfile, updateStatus, remove, changePassword, createAdmin, updateRole };
+module.exports = { list, getById, getProfile, updateProfile, updateStatus, remove, createAdmin, updateRole };

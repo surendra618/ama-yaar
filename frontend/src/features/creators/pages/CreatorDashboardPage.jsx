@@ -125,7 +125,8 @@ export default function CreatorDashboardPage() {
   const transactions = data?.transactions || [];
   const payouts = data?.payouts || [];
   const featuredProducts = data?.featuredProducts || [];
-  const promoProducts = data?.promoProducts || [];
+  const sellableProducts = data?.sellableProducts || data?.promoProducts || [];
+  const hasAssignedProducts = featuredProducts.length > 0;
 
   const storeOrigin = window.location.origin;
   const primaryRefLink = `${storeOrigin}?ref=${creator?.creatorCode || ''}`;
@@ -408,7 +409,7 @@ export default function CreatorDashboardPage() {
           <div className="rounded-2xl border border-neutral-800 bg-neutral-900/60 p-5 flex flex-col justify-between">
             <div>
               <span className="text-[10px] font-black uppercase tracking-widest text-neutral-400">
-                Audience Discount Code ({creator?.customerDiscountRate || 5}% Off for Buyers)
+                Audience Discount Code ({creator?.customerDiscountRate || 10}% Off for Buyers)
               </span>
               {couponNeedsRequest ? (
                 <div className="mt-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-3">
@@ -417,12 +418,12 @@ export default function CreatorDashboardPage() {
                   </p>
                   {couponRequestPending ? (
                     <p className="text-[11px] text-neutral-300 mt-1">
-                      Request pending. Admin has been emailed and will reissue your code.
+                      Request pending. When admin approves it, you get a new coupon code and more uses.
                     </p>
                   ) : (
                     <>
                       <p className="text-[11px] text-neutral-400 mt-1">
-                        Ask admin for a new coupon. They will see it as pending and get an email.
+                        Ask admin for a new coupon. Approval sends a new code with {creator?.couponUsageLimit || 10} uses.
                       </p>
                       <button
                         type="button"
@@ -454,7 +455,10 @@ export default function CreatorDashboardPage() {
               )}
             </div>
             <p className="text-[10px] text-neutral-500 mt-3 font-medium">
-              Customers receive a discount at checkout and you earn a {creator?.commissionRate || 10}% commission.
+              {couponStatus.usageLimit > 0
+                ? `${couponStatus.remaining ?? 0} of ${couponStatus.usageLimit} uses left. `
+                : ''}
+              Customers receive a discount at checkout. You earn {creator?.commissionRate || 10}% after the order is delivered and the return window ends.
             </p>
           </div>
         </div>
@@ -487,16 +491,16 @@ export default function CreatorDashboardPage() {
               <span className="text-[9px] font-bold uppercase px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300">Ready</span>
             </div>
             <p className="text-2xl font-black text-amber-400 mt-1">₹{(wallet.available || 0).toLocaleString('en-IN')}</p>
-            <p className="text-[10px] text-neutral-500 mt-1">Eligible for instant withdrawal (Min ₹500)</p>
+            <p className="text-[10px] text-neutral-500 mt-1">Earned after delivery and the return window (Min ₹500)</p>
           </div>
 
           <div className="rounded-2xl border border-neutral-800 bg-neutral-900/40 p-5">
             <div className="flex items-center justify-between">
-              <span className="text-[10px] font-black uppercase tracking-widest text-neutral-400">Pending Clearance</span>
-              <span className="text-[9px] font-bold uppercase px-2 py-0.5 rounded-full bg-neutral-800 text-neutral-300">Transit</span>
+              <span className="text-[10px] font-black uppercase tracking-widest text-neutral-400">Not earned yet</span>
+              <span className="text-[9px] font-bold uppercase px-2 py-0.5 rounded-full bg-neutral-800 text-neutral-300">Held</span>
             </div>
             <p className="text-2xl font-black text-neutral-200 mt-1">₹{(wallet.pending || 0).toLocaleString('en-IN')}</p>
-            <p className="text-[10px] text-neutral-500 mt-1">Orders awaiting delivery validation</p>
+            <p className="text-[10px] text-neutral-500 mt-1">Held until the order is delivered and the return window ends</p>
           </div>
 
           <div className="rounded-2xl border border-neutral-800 bg-neutral-900/40 p-5">
@@ -518,96 +522,75 @@ export default function CreatorDashboardPage() {
           </div>
         </div>
 
-        {/* Admin-Pinned Featured Drops (if any assigned) */}
-        {featuredProducts.length > 0 && (
-          <div className="rounded-2xl border border-amber-500/30 bg-neutral-900/50 p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <span className="text-[10px] font-bold uppercase tracking-widest text-amber-400">
-                  Assigned by Amayaar
-                </span>
-                <h3 className="text-sm font-black uppercase tracking-wider text-white mt-0.5">
-                  Featured Drops for You
-                </h3>
-                <p className="text-xs text-neutral-400 mt-0.5">
-                  Priority pieces selected for your audience — copy a direct tracked link.
-                </p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3 pt-1">
-              {featuredProducts.map((p) => {
-                const productLink = `${storeOrigin}/products/${p.slug}?ref=${creator?.creatorCode}`;
-                return (
-                  <div key={p._id} className="rounded-xl border border-amber-500/20 bg-black/70 p-2.5 flex flex-col justify-between">
-                    <div className="aspect-square rounded-lg overflow-hidden bg-neutral-900 mb-2">
-                      <img
-                        src={getMediaUrl(p.images?.[0])}
-                        alt={p.name}
-                        className="h-full w-full object-cover"
-                      />
-                    </div>
-                    <h4 className="text-[11px] font-bold text-white truncate">{p.name}</h4>
-                    <p className="text-[11px] font-black text-amber-400 mt-0.5">₹{p.price}</p>
-                    <button
-                      onClick={() => {
-                        navigator.clipboard.writeText(productLink);
-                        alert(`Tracked product link copied! \n${productLink}`);
-                      }}
-                      className="mt-2 w-full rounded-md bg-white text-black py-1 text-[10px] font-black uppercase tracking-wider hover:bg-neutral-200 transition"
-                    >
-                      Copy Link
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        {/* Promo Drops Catalog (Quick Link Generator) */}
-        <div className="rounded-2xl border border-neutral-800 bg-neutral-900/30 p-6 space-y-4">
-          <div className="flex items-center justify-between">
+        {/* Products this creator can sell, with per-product results */}
+        <div className="rounded-2xl border border-neutral-800 bg-neutral-900/40 p-6 space-y-4">
+          <div className="flex items-center justify-between gap-3">
             <div>
               <h3 className="text-sm font-black uppercase tracking-wider text-white">
-                Generate Deep Links for Drops
+                {hasAssignedProducts ? 'Your assigned products' : 'Products you can sell'}
               </h3>
               <p className="text-xs text-neutral-400 mt-0.5">
-                Copy direct tracked links for specific streetwear fits to feature in your posts.
+                {hasAssignedProducts
+                  ? 'These are the products admin assigned to you. Orders, units, sales, and commission are recorded for each one.'
+                  : 'No products are assigned yet, so you can promote the catalog. Sales are still recorded per product.'}
               </p>
             </div>
-            <Link to="/products" className="text-xs font-bold text-neutral-400 hover:text-white flex items-center gap-1">
-              All Products &rarr;
-            </Link>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3 pt-2">
-            {promoProducts.map((p) => {
-              const productLink = `${storeOrigin}/products/${p.slug}?ref=${creator?.creatorCode}`;
-              return (
-                <div key={p._id} className="rounded-xl border border-neutral-800 bg-black/60 p-2.5 flex flex-col justify-between">
-                  <div className="aspect-square rounded-lg overflow-hidden bg-neutral-900 mb-2">
-                    <img
-                      src={getMediaUrl(p.images?.[0])}
-                      alt={p.name}
-                      className="h-full w-full object-cover"
-                    />
-                  </div>
-                  <h4 className="text-[11px] font-bold text-white truncate">{p.name}</h4>
-                  <p className="text-[11px] font-black text-neutral-400 mt-0.5">₹{p.price}</p>
-                  <button
-                    onClick={() => {
-                      navigator.clipboard.writeText(productLink);
-                      alert(`Tracked product link copied! \n${productLink}`);
-                    }}
-                    className="mt-2 w-full rounded-md border border-neutral-700 bg-neutral-900 py-1 text-[10px] font-black uppercase tracking-wider text-neutral-300 hover:text-white hover:bg-neutral-800 transition"
-                  >
-                    Copy Link
-                  </button>
-                </div>
-              );
-            })}
-          </div>
+          {sellableProducts.length === 0 ? (
+            <p className="text-xs text-neutral-500 py-6 text-center">No products available yet.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs text-neutral-300 min-w-[640px]">
+                <thead className="text-[10px] uppercase tracking-wider text-neutral-500 border-b border-neutral-800">
+                  <tr>
+                    <th className="py-2 pr-3 font-bold">Product</th>
+                    <th className="py-2 px-3 font-bold">Orders</th>
+                    <th className="py-2 px-3 font-bold">Units</th>
+                    <th className="py-2 px-3 font-bold">Sales</th>
+                    <th className="py-2 px-3 font-bold">Commission</th>
+                    <th className="py-2 pl-3 font-bold text-right">Link</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-neutral-800">
+                  {sellableProducts.map((p) => {
+                    const productLink = `${storeOrigin}/products/${p.slug}?ref=${creator?.creatorCode}`;
+                    return (
+                      <tr key={p._id}>
+                        <td className="py-2.5 pr-3">
+                          <div className="flex items-center gap-2.5">
+                            <img
+                              src={getMediaUrl(p.images?.[0])}
+                              alt=""
+                              className="h-10 w-10 rounded-lg object-cover bg-neutral-900"
+                            />
+                            <div className="min-w-0">
+                              <p className="font-bold text-white truncate max-w-[220px]">{p.name}</p>
+                              <p className="text-[10px] text-neutral-500">₹{p.price}</p>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-3 font-bold text-white">{p.orders || 0}</td>
+                        <td className="py-2.5 px-3">{p.units || 0}</td>
+                        <td className="py-2.5 px-3">₹{(p.sales || 0).toLocaleString('en-IN')}</td>
+                        <td className="py-2.5 px-3 text-emerald-400 font-bold">₹{(p.commission || 0).toLocaleString('en-IN')}</td>
+                        <td className="py-2.5 pl-3 text-right">
+                          <button
+                            type="button"
+                            onClick={() => copyToClipboard(productLink, 'code')}
+                            className="inline-flex items-center gap-1 rounded-md border border-neutral-700 bg-neutral-900 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-neutral-200 hover:text-white"
+                          >
+                            <Copy className="h-3 w-3" />
+                            Copy
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
 
         {/* Two-Column: Attributed Orders & Payout History */}
@@ -630,8 +613,16 @@ export default function CreatorDashboardPage() {
                       </p>
                     </div>
                     <div className="text-right">
-                      <span className="text-xs font-black text-emerald-400 block">+₹{tx.commissionAmount}</span>
-                      <span className="text-[9px] font-bold uppercase text-neutral-500">{tx.status}</span>
+                      <span className={`text-xs font-black block ${tx.status === 'available' ? 'text-emerald-400' : 'text-neutral-300'}`}>
+                        +₹{tx.commissionAmount}
+                      </span>
+                      <span className="text-[9px] font-bold uppercase text-neutral-500">
+                        {tx.status === 'available'
+                          ? 'Earned'
+                          : tx.availableAt
+                            ? `Not earned · ${new Date(tx.availableAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}`
+                            : 'Not earned · awaiting delivery'}
+                      </span>
                     </div>
                   </div>
                 ))}

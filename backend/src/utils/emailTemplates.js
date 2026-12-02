@@ -306,7 +306,7 @@ function customerOrderConfirmationTemplate({ order, storeUrl = 'https://amayaar.
       Hey <strong>${customerName}</strong>,
     </p>
     <p style="color: #475569; font-size: 14px; line-height: 1.6; margin: 0 0 20px;">
-      Thank you for shopping with <strong>AMA-YAAR</strong>! We have received your order <strong>#${orderNum}</strong> and our team is already prepping your drop for shipping.
+      Thank you for shopping with <strong>AMA-YAAR</strong>! We have received your order <strong>#${orderNum}</strong>. This email is your receipt. You can also download a copy anytime from My Orders.
     </p>
 
     <!-- Order Items Box -->

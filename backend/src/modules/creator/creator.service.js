@@ -7,7 +7,30 @@ const User = require('../user/user.model');
 const ApiError = require('../../utils/ApiError');
 const { sendEmail } = require('../../config/mailer');
 const { notifyAdmins } = require('../notification/adminNotifier');
+const { emitAdminEvent } = require('../../config/socket');
 const env = require('../../config/env');
+const settingService = require('../setting/setting.service');
+
+const DEFAULT_CREATOR_DISCOUNT = 10;
+const DEFAULT_CREATOR_USES = 10;
+
+function creatorDiscount(creator) {
+  const value = Number(creator?.customerDiscountRate);
+  return Number.isFinite(value) ? value : DEFAULT_CREATOR_DISCOUNT;
+}
+
+function creatorCouponUses(creator) {
+  const value = Number(creator?.couponUsageLimit);
+  if (Number.isInteger(value) && value >= 1) return value;
+  return DEFAULT_CREATOR_USES;
+}
+
+function couponWindow() {
+  const now = new Date();
+  const expiry = new Date();
+  expiry.setFullYear(now.getFullYear() + 2);
+  return { now, expiry };
+}
 
 function generateCreatorCode(name) {
   const cleanName = (name || 'CREATOR').replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 6);
@@ -201,6 +224,17 @@ async function applyCreator({ userId, payload }) {
     text: `New Creator application from ${creator.name} (${creator.email})`,
   }).catch(() => {});
 
+  try {
+    emitAdminEvent('creator_applied', {
+      creatorId: creator._id,
+      name: creator.name,
+      email: creator.email,
+      platform: creator.primaryPlatform,
+      handle: creator.instagram || creator.youtube || creator.tiktok || creator.otherSocial || '',
+      followerCount: creator.followerCount || 0,
+    });
+  } catch (_) {}
+
   return creator;
 }
 
@@ -254,53 +288,62 @@ async function getCreatorDashboard(userId) {
     throw new ApiError(404, 'Creator profile not found.');
   }
 
-  const transactions = await CommissionTransaction.find({ creator: creator._id })
+  await releaseDueCommissions(creator._id);
+  const settled = await Creator.findById(creator._id);
+  const current = settled || creator;
+
+  const transactions = await CommissionTransaction.find({ creator: current._id })
     .sort({ createdAt: -1 })
     .limit(20)
     .lean();
 
-  const payouts = await CreatorPayout.find({ creator: creator._id })
+  const payouts = await CreatorPayout.find({ creator: current._id })
     .sort({ createdAt: -1 })
     .lean();
 
-  const conversionRate = creator.metrics.clicks > 0
-    ? ((creator.metrics.orders / creator.metrics.clicks) * 100).toFixed(1)
+  const conversionRate = current.metrics.clicks > 0
+    ? ((current.metrics.orders / current.metrics.clicks) * 100).toFixed(1)
     : '0.0';
 
   // Fetch admin-pinned featured products for this creator (if any)
   let featuredProducts = [];
-  if (creator.featuredProducts && creator.featuredProducts.length > 0) {
+  if (current.featuredProducts && current.featuredProducts.length > 0) {
     featuredProducts = await Product.find({
-      _id: { $in: creator.featuredProducts },
+      _id: { $in: current.featuredProducts },
       isActive: true,
     })
       .select('name slug price mrp images brand category')
       .lean();
   }
 
-  // Fetch top 12 trending products for general deep link generation
-  const products = await Product.find({ isActive: true })
+  // Assigned products are what this creator sells. With none assigned, they can promote the active catalog.
+  const catalog = await Product.find({ isActive: true })
     .select('name slug price mrp images brand category')
-    .limit(12)
+    .sort({ createdAt: -1 })
+    .limit(48)
     .lean();
 
-  const couponStatus = await getCreatorCouponStatus(creator);
+  const couponStatus = await getCreatorCouponStatus(current);
+  const productStats = await buildCreatorProductStats(current);
+  const sellableProducts = getSellableProducts(current, productStats, catalog);
 
   return {
-    creator,
+    creator: current,
     couponStatus,
     stats: {
-      clicks: creator.metrics.clicks || 0,
-      orders: creator.metrics.orders || 0,
-      sales: creator.metrics.sales || 0,
-      commissionsEarned: creator.metrics.commissionsEarned || 0,
+      clicks: current.metrics.clicks || 0,
+      orders: current.metrics.orders || 0,
+      sales: current.metrics.sales || 0,
+      commissionsEarned: current.metrics.commissionsEarned || 0,
       conversionRate: `${conversionRate}%`,
     },
-    wallet: creator.wallet,
+    wallet: current.wallet,
     transactions,
     payouts,
     featuredProducts,
-    promoProducts: products,
+    promoProducts: catalog,
+    productStats,
+    sellableProducts,
   };
 }
 
@@ -334,22 +377,26 @@ async function requestPayout(userId, amount) {
     throw new ApiError(400, 'Minimum payout request amount is ₹500');
   }
 
-  if (creator.wallet.available < requestedAmount) {
-    throw new ApiError(400, `Insufficient available balance. You have ₹${creator.wallet.available} available.`);
+  await releaseDueCommissions(creator._id);
+  const payable = await Creator.findById(creator._id);
+  if (!payable) throw new ApiError(404, 'Creator not found');
+
+  if (payable.wallet.available < requestedAmount) {
+    throw new ApiError(400, `Insufficient available balance. You have ₹${payable.wallet.available} available. Commission stays unpaid until the order is delivered and the return window has ended.`);
   }
 
-  if (!creator.bankDetails?.accountNumber && !creator.bankDetails?.upiId) {
+  if (!payable.bankDetails?.accountNumber && !payable.bankDetails?.upiId) {
     throw new ApiError(400, 'Please provide your bank account or UPI details before requesting a payout.');
   }
 
   // Deduct from available and add to pending review
-  creator.wallet.available -= requestedAmount;
-  await creator.save();
+  payable.wallet.available -= requestedAmount;
+  await payable.save();
 
   const payout = await CreatorPayout.create({
-    creator: creator._id,
+    creator: payable._id,
     amount: requestedAmount,
-    bankDetails: creator.bankDetails,
+    bankDetails: payable.bankDetails,
     status: 'requested',
   });
 
@@ -367,6 +414,17 @@ async function requestPayout(userId, amount) {
       text: `Hi ${creator.name}, we received your payout request for ₹${requestedAmount}.`,
     }).catch(() => {});
   }
+
+  const pendingPayoutRequests = await countOpenPayoutRequests();
+  try {
+    emitAdminEvent('payout_requested', {
+      payoutId: payout._id,
+      amount: requestedAmount,
+      name: payable.name,
+      creatorCode: payable.creatorCode,
+      pendingCount: pendingPayoutRequests,
+    });
+  } catch (_) {}
 
   notifyAdmins({
     event: 'newUser',
@@ -423,10 +481,12 @@ async function listCreatorsAdmin(query = {}) {
   });
 
   const pendingCouponRequests = await Creator.countDocuments({ couponRequestStatus: 'pending' });
+  const pendingPayoutRequests = await countOpenPayoutRequests();
 
   return {
     creators,
     pendingCouponRequests,
+    pendingPayoutRequests,
     pagination: {
       total,
       page: Number(page),
@@ -463,6 +523,11 @@ function buildCouponStatus(creator, coupon) {
     requestReason: creator?.couponRequestReason || '',
     requestedAt: creator?.couponRequestedAt || null,
     expiryDate: coupon?.expiryDate || null,
+    usageLimit: Number(coupon?.usageLimit) || 0,
+    usedCount: Number(coupon?.usedCount) || 0,
+    remaining: Number(coupon?.usageLimit) > 0
+      ? Math.max(0, Number(coupon.usageLimit) - Number(coupon.usedCount || 0))
+      : null,
   };
 }
 
@@ -529,73 +594,85 @@ async function requestCouponRenewal(userId) {
   return { couponStatus: await getCreatorCouponStatus(creator) };
 }
 
-async function reissueCreatorCoupon(creator) {
-  if (!creator.couponCode) {
-    creator.couponCode = `AY${creator.creatorCode}`;
+async function generateFreshCouponCode(creator) {
+  const base = `AY${String(creator.creatorCode || 'CREATOR').replace(/[^A-Z0-9]/g, '')}`.slice(0, 16);
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const code = `${base}${Math.floor(1000 + Math.random() * 9000)}`;
+    const [couponHit, creatorHit] = await Promise.all([
+      Coupon.findOne({ code }).select('_id').lean(),
+      Creator.findOne({ couponCode: code, _id: { $ne: creator._id } }).select('_id').lean(),
+    ]);
+    if (!couponHit && !creatorHit) return code;
   }
+  return `${base}${Date.now().toString().slice(-6)}`;
+}
 
-  const discountValue = Number(creator.customerDiscountRate);
-  const safeDiscount = Number.isFinite(discountValue) ? discountValue : 5;
-  const now = new Date();
-  const expiry = new Date();
-  expiry.setFullYear(now.getFullYear() + 2);
+async function createCreatorCoupon(creator, code) {
+  const { now, expiry } = couponWindow();
+  return Coupon.create({
+    code,
+    discountType: 'percentage',
+    discountValue: creatorDiscount(creator),
+    minOrderValue: 499,
+    startDate: now,
+    expiryDate: expiry,
+    isActive: true,
+    usageLimit: creatorCouponUses(creator),
+    usedCount: 0,
+  });
+}
 
-  let coupon = await Coupon.findOne({ code: creator.couponCode });
-  if (!coupon) {
-    coupon = await Coupon.create({
-      code: creator.couponCode,
-      discountType: 'percentage',
-      discountValue: safeDiscount,
-      minOrderValue: 499,
-      startDate: now,
-      expiryDate: expiry,
-      isActive: true,
-      usageLimit: 0,
-    });
-  } else {
-    coupon.discountType = 'percentage';
-    coupon.discountValue = safeDiscount;
-    coupon.isActive = true;
-    if (!coupon.startDate || coupon.startDate > now) coupon.startDate = now;
-    if (!coupon.expiryDate || coupon.expiryDate < now) coupon.expiryDate = expiry;
-    if (Number(coupon.usageLimit) > 0 && Number(coupon.usedCount) >= Number(coupon.usageLimit)) {
-      coupon.usageLimit = 0;
-    }
-    await coupon.save();
+async function issueNewCreatorCoupon(creator) {
+  const previousCode = creator.couponCode;
+  const code = await generateFreshCouponCode(creator);
+  if (previousCode && previousCode !== code) {
+    await Coupon.updateOne({ code: previousCode }, { $set: { isActive: false } });
   }
-
+  const coupon = await createCreatorCoupon(creator, code);
+  creator.couponCode = code;
   creator.couponRequestStatus = 'none';
   creator.couponRequestReason = '';
   await creator.save();
   return coupon;
 }
 
-async function fulfillCouponRequestAdmin(id) {
+async function fulfillCouponRequestAdmin(id, { couponUsageLimit, customerDiscountRate } = {}) {
   const creator = await Creator.findById(id);
   if (!creator) throw new ApiError(404, 'Creator not found');
   if (creator.status !== 'approved') {
     throw new ApiError(400, 'Approve this creator before issuing a coupon.');
   }
 
-  const coupon = await reissueCreatorCoupon(creator);
+  if (couponUsageLimit !== undefined) {
+    creator.couponUsageLimit = parseUses(couponUsageLimit);
+  }
+  if (customerDiscountRate !== undefined) {
+    creator.customerDiscountRate = parsePercent(customerDiscountRate, 'Customer discount');
+  }
+
+  const coupon = await issueNewCreatorCoupon(creator);
+  const uses = creatorCouponUses(creator);
 
   if (creator.email) {
     sendEmail({
       to: creator.email,
-      subject: 'Your AMA-YAAR creator coupon is active again',
+      subject: 'Your new AMA-YAAR creator coupon is ready',
       html: `
         <div style="font-family:sans-serif;max-width:520px;margin:auto;padding:20px;color:#111;">
           <p>Hi ${creator.name},</p>
-          <p>Your audience discount code <strong>${creator.couponCode}</strong> is active again.</p>
+          <p>Your coupon request is approved. Your new audience code is <strong>${creator.couponCode}</strong>.</p>
+          <p>It gives <strong>${creatorDiscount(creator)}% off</strong> and can be used <strong>${uses}</strong> time${uses === 1 ? '' : 's'}.</p>
         </div>
       `,
-      text: `Hi ${creator.name}, your coupon ${creator.couponCode} is active again.`,
+      text: `Hi ${creator.name}, your new coupon is ${creator.couponCode}. It gives ${creatorDiscount(creator)}% off and can be used ${uses} times.`,
     }).catch(() => {});
   }
 
   return {
     _id: creator._id,
     couponCode: creator.couponCode,
+    couponUsageLimit: uses,
+    customerDiscountRate: creator.customerDiscountRate,
     couponRequestStatus: 'none',
     couponRequestReason: '',
     couponStatus: buildCouponStatus(creator, coupon.toObject()),
@@ -610,42 +687,43 @@ function parsePercent(value, label) {
   return rate;
 }
 
-async function syncCreatorCoupon(creator) {
-  if (!creator?.couponCode) return;
+function parseUses(value) {
+  const uses = Number(value);
+  if (!Number.isInteger(uses) || uses < 1 || uses > 100000) {
+    throw new ApiError(400, 'Coupon uses must be a whole number of at least 1');
+  }
+  return uses;
+}
 
-  const discountValue = Number(creator.customerDiscountRate);
-  const safeDiscount = Number.isFinite(discountValue) ? discountValue : 5;
+async function syncCreatorCoupon(creator, { updateUses = false } = {}) {
+  if (!creator?.couponCode) {
+    creator.couponCode = `AY${creator.creatorCode}`;
+  }
+
   const existingCoupon = await Coupon.findOne({ code: creator.couponCode });
 
   if (!existingCoupon) {
-    const now = new Date();
-    const nextYear = new Date();
-    nextYear.setFullYear(now.getFullYear() + 2);
-
-    await Coupon.create({
-      code: creator.couponCode,
-      description: `Official creator discount code for ${creator.name}`,
-      discountType: 'percentage',
-      discountValue: safeDiscount,
-      minOrderValue: 499,
-      startDate: now,
-      expiryDate: nextYear,
-      isActive: true,
-    }).catch((err) => console.warn('Creator coupon create notice:', err.message));
+    await createCreatorCoupon(creator, creator.couponCode).catch((err) => console.warn('Creator coupon create notice:', err.message));
     return;
   }
 
+  const { now, expiry } = couponWindow();
   existingCoupon.discountType = 'percentage';
-  existingCoupon.discountValue = safeDiscount;
+  existingCoupon.discountValue = creatorDiscount(creator);
   existingCoupon.isActive = true;
+  if (!existingCoupon.startDate || existingCoupon.startDate > now) existingCoupon.startDate = now;
+  if (!existingCoupon.expiryDate || existingCoupon.expiryDate < now) existingCoupon.expiryDate = expiry;
+  if (updateUses || !(Number(existingCoupon.usageLimit) > 0)) {
+    existingCoupon.usageLimit = creatorCouponUses(creator);
+  }
   await existingCoupon.save();
 }
 
-async function updateCreatorSettingsAdmin(id, { commissionRate, customerDiscountRate }) {
+async function updateCreatorSettingsAdmin(id, { commissionRate, customerDiscountRate, couponUsageLimit }) {
   const creator = await Creator.findById(id);
   if (!creator) throw new ApiError(404, 'Creator not found');
 
-  if (commissionRate === undefined && customerDiscountRate === undefined) {
+  if (commissionRate === undefined && customerDiscountRate === undefined && couponUsageLimit === undefined) {
     throw new ApiError(400, 'Nothing to update');
   }
 
@@ -655,17 +733,20 @@ async function updateCreatorSettingsAdmin(id, { commissionRate, customerDiscount
   if (customerDiscountRate !== undefined) {
     creator.customerDiscountRate = parsePercent(customerDiscountRate, 'Customer discount');
   }
+  if (couponUsageLimit !== undefined) {
+    creator.couponUsageLimit = parseUses(couponUsageLimit);
+  }
 
   await creator.save();
 
   if (creator.status === 'approved') {
-    await syncCreatorCoupon(creator);
+    await syncCreatorCoupon(creator, { updateUses: couponUsageLimit !== undefined });
   }
 
   return creator;
 }
 
-async function updateCreatorStatusAdmin(id, { status, rejectionReason, commissionRate, customerDiscountRate }) {
+async function updateCreatorStatusAdmin(id, { status, rejectionReason, commissionRate, customerDiscountRate, couponUsageLimit }) {
   const creator = await Creator.findById(id);
   if (!creator) throw new ApiError(404, 'Creator not found');
 
@@ -675,10 +756,13 @@ async function updateCreatorStatusAdmin(id, { status, rejectionReason, commissio
   if (customerDiscountRate !== undefined) {
     creator.customerDiscountRate = parsePercent(customerDiscountRate, 'Customer discount');
   }
+  if (couponUsageLimit !== undefined) {
+    creator.couponUsageLimit = parseUses(couponUsageLimit);
+  }
 
-  // If approved, create the audience coupon or update its discount to the saved rate.
+  // If approved, create the audience coupon or update its discount and uses.
   if (status === 'approved') {
-    await syncCreatorCoupon(creator);
+    await syncCreatorCoupon(creator, { updateUses: couponUsageLimit !== undefined });
   }
 
   await creator.save();
@@ -697,7 +781,7 @@ async function updateCreatorStatusAdmin(id, { status, rejectionReason, commissio
         <p>Your creator application has been <strong>approved</strong>. Your tracking link and audience discount code are now active:</p>
         <ul style="font-size:13px;line-height:1.7;">
           <li><strong>Referral Link:</strong> ${clientBase}?ref=${creator.creatorCode}</li>
-          <li><strong>Discount Code:</strong> ${creator.couponCode} (${creator.customerDiscountRate || 5}% off for your audience)</li>
+          <li><strong>Discount Code:</strong> ${creator.couponCode} (${creatorDiscount(creator)}% off, ${creatorCouponUses(creator)} uses)</li>
           <li><strong>Commission Rate:</strong> ${creator.commissionRate || 10}% on eligible sales</li>
         </ul>
         <a href="${clientBase}/creator/login" style="display:inline-block;margin-top:12px;padding:10px 18px;background:#111;color:#fff;text-decoration:none;border-radius:6px;font-size:13px;">Open Creator Studio</a>
@@ -746,12 +830,19 @@ async function updateCreatorStatusAdmin(id, { status, rejectionReason, commissio
   return creator;
 }
 
+const OPEN_PAYOUT_STATUSES = ['requested', 'under_review', 'approved', 'processing'];
+
+function countOpenPayoutRequests() {
+  return CreatorPayout.countDocuments({ status: { $in: OPEN_PAYOUT_STATUSES } });
+}
+
 async function listPayoutsAdmin(query = {}) {
   const { status, page = 1, limit = 20 } = query;
   const filter = {};
   if (status && status !== 'all') filter.status = status;
 
   const total = await CreatorPayout.countDocuments(filter);
+  const pendingPayoutRequests = await countOpenPayoutRequests();
   const payouts = await CreatorPayout.find(filter)
     .populate('creator', 'name email phone creatorCode wallet')
     .sort({ createdAt: -1 })
@@ -761,6 +852,7 @@ async function listPayoutsAdmin(query = {}) {
 
   return {
     payouts,
+    pendingPayoutRequests,
     pagination: {
       total,
       page: Number(page),
@@ -827,6 +919,247 @@ async function processPayoutAdmin(payoutId, { status, paymentReference, adminNot
 
 // ----------------- HOOK FOR ORDERS -----------------
 
+const CLOSED_ORDER_STATUSES = ['cancelled', 'returned', 'refunded'];
+
+function deliveredAtOf(order) {
+  const history = Array.isArray(order?.statusHistory) ? order.statusHistory : [];
+  const hit = [...history].reverse().find((entry) => entry?.status === 'delivered' && entry.at);
+  if (hit) return new Date(hit.at);
+  if (order?.status === 'delivered') return new Date(order.updatedAt || order.createdAt || Date.now());
+  return null;
+}
+
+async function returnWindowDays(order) {
+  let fallback = 7;
+  try {
+    const settings = await settingService.getDeliverySettings();
+    if (settings?.exchangePolicyEnabled === false) return 0;
+    const configured = Number(settings?.exchangeDays);
+    if (Number.isFinite(configured) && configured >= 0) fallback = configured;
+  } catch (_) {}
+
+  const ids = (order?.items || []).map((item) => item.product).filter(Boolean);
+  if (!ids.length) return fallback;
+  const products = await Product.find({ _id: { $in: ids } }).select('exchangeDays').lean();
+  const specific = products
+    .map((product) => Number(product.exchangeDays))
+    .filter((days) => Number.isFinite(days) && days >= 0);
+  if (!specific.length) return fallback;
+  return Math.max(fallback, ...specific);
+}
+
+function moveWallet(creator, from, to, amount) {
+  if (!amount || from === to) return;
+  if (from === 'available') creator.wallet.available = Math.max(0, (creator.wallet.available || 0) - amount);
+  if (from === 'pending') creator.wallet.pending = Math.max(0, (creator.wallet.pending || 0) - amount);
+  if (from === 'approved') creator.wallet.approved = Math.max(0, (creator.wallet.approved || 0) - amount);
+  if (to === 'available') creator.wallet.available = (creator.wallet.available || 0) + amount;
+  if (to === 'pending') creator.wallet.pending = (creator.wallet.pending || 0) + amount;
+}
+
+function walletBucket(status) {
+  if (status === 'available') return 'available';
+  if (status === 'approved') return 'approved';
+  return 'pending';
+}
+
+function markUnearned(creator, transaction) {
+  if (transaction.earned === false) return;
+  creator.metrics.commissionsEarned = Math.max(
+    0,
+    (creator.metrics.commissionsEarned || 0) - (transaction.commissionAmount || 0)
+  );
+  transaction.earned = false;
+}
+
+function markEarned(creator, transaction) {
+  if (transaction.earned !== true) {
+    if (transaction.earned === false) {
+      creator.metrics.commissionsEarned = (creator.metrics.commissionsEarned || 0) + (transaction.commissionAmount || 0);
+    }
+    transaction.earned = true;
+  }
+}
+
+async function syncCommissionTransaction(transaction) {
+  if (!transaction || transaction.status === 'reversed' || transaction.status === 'paid') return transaction;
+
+  const order = await Order.findById(transaction.order)
+    .select('status statusHistory items updatedAt createdAt')
+    .lean();
+  if (!order) return transaction;
+
+  if (CLOSED_ORDER_STATUSES.includes(order.status)) {
+    return reverseOrderCommission(order._id, `Order ${order.status}`);
+  }
+
+  const creator = await Creator.findById(transaction.creator);
+  if (!creator) return transaction;
+
+  const deliveredAt = order.status === 'delivered' ? deliveredAtOf(order) : null;
+  let availableAt = null;
+  let shouldEarn = false;
+  if (deliveredAt) {
+    const days = await returnWindowDays(order);
+    availableAt = new Date(deliveredAt.getTime() + days * 24 * 60 * 60 * 1000);
+    shouldEarn = Date.now() >= availableAt.getTime();
+  }
+
+  transaction.availableAt = availableAt;
+  const amount = transaction.commissionAmount || 0;
+  const bucket = walletBucket(transaction.status);
+
+  if (shouldEarn) {
+    if (bucket !== 'available') moveWallet(creator, bucket, 'available', amount);
+    markEarned(creator, transaction);
+    transaction.status = 'available';
+  } else if (transaction.status === 'available' && transaction.earned !== true && (creator.wallet.available || 0) >= amount) {
+    moveWallet(creator, 'available', 'pending', amount);
+    markUnearned(creator, transaction);
+    transaction.status = 'pending';
+  } else if (transaction.status === 'available') {
+    if (transaction.earned !== false) transaction.earned = true;
+  } else {
+    if (bucket !== 'pending') moveWallet(creator, bucket, 'pending', amount);
+    markUnearned(creator, transaction);
+    transaction.status = 'pending';
+  }
+
+  await creator.save();
+  await transaction.save();
+  return transaction;
+}
+
+async function releaseDueCommissions(creatorId) {
+  const filter = { status: { $in: ['pending', 'approved', 'available'] } };
+  if (creatorId) filter.creator = creatorId;
+  const transactions = await CommissionTransaction.find(filter);
+  for (const transaction of transactions) {
+    try {
+      await syncCommissionTransaction(transaction);
+    } catch (err) {
+      console.error('[releaseDueCommissions] Error:', err.message);
+    }
+  }
+}
+
+function linesFromOrder(order, commissionAmount) {
+  const grouped = new Map();
+  for (const item of order?.items || []) {
+    if (!item?.product) continue;
+    const id = String(item.product);
+    const quantity = Number(item.quantity) || 0;
+    const gross = (Number(item.price) || 0) * quantity;
+    const prev = grouped.get(id) || {
+      product: item.product,
+      name: item.name || 'Product',
+      quantity: 0,
+      gross: 0,
+    };
+    prev.quantity += quantity;
+    prev.gross += gross;
+    grouped.set(id, prev);
+  }
+
+  const groups = [...grouped.values()];
+  const grossTotal = groups.reduce((sum, line) => sum + line.gross, 0);
+  const net = Math.max(0, Number(order?.subtotal || grossTotal) - Number(order?.couponDiscount || 0));
+  const commissionTotal = Math.max(0, Math.round(Number(commissionAmount) || 0));
+  let assignedCommission = 0;
+
+  return groups.map((line, index) => {
+    const share = grossTotal > 0 ? line.gross / grossTotal : (groups.length ? 1 / groups.length : 0);
+    const commission = index === groups.length - 1
+      ? Math.max(0, commissionTotal - assignedCommission)
+      : Math.round(commissionTotal * share);
+    assignedCommission += commission;
+    return {
+      product: line.product,
+      name: line.name,
+      quantity: line.quantity,
+      sales: Math.round(net * share),
+      commissionAmount: commission,
+    };
+  });
+}
+
+function emptyProductStat() {
+  return { orders: 0, units: 0, sales: 0, commission: 0 };
+}
+
+async function buildCreatorProductStats(creator) {
+  const transactions = await CommissionTransaction.find({
+    creator: creator._id,
+    status: { $ne: 'reversed' },
+  }).select('order products commissionAmount').lean();
+
+  const missingOrderIds = transactions
+    .filter((tx) => (!tx.products || tx.products.length === 0) && tx.order)
+    .map((tx) => tx.order);
+  const orders = missingOrderIds.length
+    ? await Order.find({ _id: { $in: missingOrderIds } }).select('items subtotal couponDiscount').lean()
+    : [];
+  const ordersById = new Map(orders.map((order) => [String(order._id), order]));
+  const totals = new Map();
+
+  const addLine = (line) => {
+    if (!line?.product) return;
+    const id = String(line.product);
+    const current = totals.get(id) || emptyProductStat();
+    current.orders += 1;
+    current.units += Number(line.quantity) || 0;
+    current.sales += Number(line.sales) || 0;
+    current.commission += Number(line.commissionAmount) || 0;
+    totals.set(id, current);
+  };
+
+  transactions.forEach((tx) => {
+    const lines = tx.products?.length
+      ? tx.products
+      : linesFromOrder(ordersById.get(String(tx.order)), tx.commissionAmount);
+    lines.forEach(addLine);
+  });
+
+  const assignedIds = (creator.featuredProducts || []).map((item) => String(item?._id || item));
+  const productIds = [...new Set([...totals.keys(), ...assignedIds])];
+  const productDocs = productIds.length
+    ? await Product.find({ _id: { $in: productIds } }).select('name slug price mrp images brand category isActive').lean()
+    : [];
+
+  return productDocs.map((product) => {
+    const stat = totals.get(String(product._id)) || emptyProductStat();
+    return {
+      ...product,
+      assigned: assignedIds.includes(String(product._id)),
+      ...stat,
+    };
+  }).sort((a, b) => b.sales - a.sales || String(a.name || '').localeCompare(String(b.name || '')));
+}
+
+function getSellableProducts(creator, productStats, catalog) {
+  const assigned = productStats.filter((product) => product.assigned);
+  if ((creator.featuredProducts || []).length > 0) return assigned;
+
+  const byId = new Map(productStats.map((product) => [String(product._id), product]));
+  const merged = catalog.map((product) => ({
+    ...product,
+    ...emptyProductStat(),
+    ...(byId.get(String(product._id)) || {}),
+    assigned: false,
+  }));
+  const extras = productStats.filter((product) => (
+    product.orders > 0 && !merged.some((item) => String(item._id) === String(product._id))
+  ));
+  return [...extras, ...merged];
+}
+
+async function getCreatorProductStatsAdmin(id) {
+  const creator = await Creator.findById(id);
+  if (!creator) throw new ApiError(404, 'Creator not found');
+  const products = await buildCreatorProductStats(creator);
+  return { products };
+}
+
 async function attributeOrderCommission({ order, creatorCode, couponCode }) {
   try {
     if (!order || order.status === 'cancelled') return null;
@@ -862,10 +1195,7 @@ async function attributeOrderCommission({ order, creatorCode, couponCode }) {
 
     if (commissionAmount <= 0) return null;
 
-    const isDelivered = order.status === 'delivered';
-    const initialStatus = isDelivered ? 'available' : 'pending';
-
-    // Record commission transaction (pending validation until delivery)
+    // Money is tracked, but it is not earned until delivery and the return window.
     const transaction = await CommissionTransaction.create({
       creator: creator._id,
       order: order._id,
@@ -873,23 +1203,19 @@ async function attributeOrderCommission({ order, creatorCode, couponCode }) {
       eligibleOrderValue,
       commissionRate: rate,
       commissionAmount,
-      status: initialStatus,
+      status: 'pending',
+      earned: false,
       attributionType,
       notes: `Attributed from ${attributionType}: ${creatorCode || couponCode}`,
+      products: linesFromOrder(order, commissionAmount),
     });
 
-    // Update Creator wallet and metrics
-    if (isDelivered) {
-      creator.wallet.available = (creator.wallet.available || 0) + commissionAmount;
-    } else {
-      creator.wallet.pending = (creator.wallet.pending || 0) + commissionAmount;
-    }
+    creator.wallet.pending = (creator.wallet.pending || 0) + commissionAmount;
     creator.metrics.orders += 1;
     creator.metrics.sales += eligibleOrderValue;
-    creator.metrics.commissionsEarned += commissionAmount;
 
     await creator.save();
-    return transaction;
+    return syncCommissionTransaction(transaction);
   } catch (err) {
     console.error('[attributeOrderCommission] Error:', err.message);
     return null;
@@ -900,22 +1226,10 @@ async function confirmOrderCommission(orderId) {
   try {
     const transaction = await CommissionTransaction.findOne({
       order: orderId,
-      status: 'pending',
+      status: { $in: ['pending', 'approved', 'available'] },
     });
     if (!transaction) return null;
-
-    const creator = await Creator.findById(transaction.creator);
-    if (!creator) return null;
-
-    const amount = transaction.commissionAmount || 0;
-    creator.wallet.pending = Math.max(0, (creator.wallet.pending || 0) - amount);
-    creator.wallet.available = (creator.wallet.available || 0) + amount;
-    transaction.status = 'available';
-    transaction.notes = `${transaction.notes || ''} | Validated upon delivery`.trim();
-
-    await creator.save();
-    await transaction.save();
-    return transaction;
+    return syncCommissionTransaction(transaction);
   } catch (err) {
     console.error('[confirmOrderCommission] Error:', err.message);
     return null;
@@ -945,7 +1259,10 @@ async function reverseOrderCommission(orderId, reason = 'Order cancelled or retu
     creator.wallet.reversed = (creator.wallet.reversed || 0) + amount;
     creator.metrics.orders = Math.max(0, (creator.metrics.orders || 1) - 1);
     creator.metrics.sales = Math.max(0, (creator.metrics.sales || transaction.eligibleOrderValue) - transaction.eligibleOrderValue);
-    creator.metrics.commissionsEarned = Math.max(0, (creator.metrics.commissionsEarned || amount) - amount);
+    if (transaction.earned !== false) {
+      creator.metrics.commissionsEarned = Math.max(0, (creator.metrics.commissionsEarned || amount) - amount);
+    }
+    transaction.earned = false;
 
     transaction.status = 'reversed';
     transaction.notes = `${transaction.notes || ''} | Reversed: ${reason}`.trim();
@@ -975,6 +1292,7 @@ module.exports = {
   listPayoutsAdmin,
   processPayoutAdmin,
   updateFeaturedProductsAdmin,
+  getCreatorProductStatsAdmin,
   attributeOrderCommission,
   confirmOrderCommission,
   reverseOrderCommission,
