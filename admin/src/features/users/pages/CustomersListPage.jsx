@@ -1,21 +1,27 @@
-import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useCallback, useEffect, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { Search, Ban, CheckCircle2, User } from 'lucide-react';
-import { fetchUsers, updateUserStatus } from '../usersSlice';
+import { clearCurrentUser, fetchUsers, updateUserStatus } from '../usersSlice';
 import DataTable from '../../../components/DataTable';
 import Pagination from '../../../components/Pagination';
 import StatusBadge from '../../../components/StatusBadge';
 import ConfirmDialog from '../../../components/ConfirmDialog';
+import useSessionState from '../../../hooks/useSessionState';
+import CustomerDetailsDrawer from '../components/CustomerDetailsDrawer';
 
 export default function CustomersListPage() {
   const dispatch = useDispatch();
-  const navigate = useNavigate();
   const { items, pagination, status } = useSelector((state) => state.users);
 
-  const [search, setSearch] = useState('');
-  const [page, setPage] = useState(1);
+  const [search, setSearch] = useSessionState('customers.search', '');
+  const [page, setPage] = useSessionState('customers.page', 1);
   const [toToggle, setToToggle] = useState(null);
+  const [selected, setSelected] = useState(null);
+
+  const closeDetails = useCallback(() => {
+    setSelected(null);
+    dispatch(clearCurrentUser());
+  }, [dispatch]);
 
   useEffect(() => {
     dispatch(fetchUsers({ search, page, limit: 10, role: 'customer' }));
@@ -125,9 +131,10 @@ export default function CustomersListPage() {
           rows={items}
           loading={status === 'loading'}
           emptyLabel="No customers found"
-          onRowClick={(u) => navigate(`/users/${u._id}`)}
+          activeRowId={selected?._id}
+          onRowClick={setSelected}
         />
-        <Pagination {...pagination} onPageChange={setPage} />
+        <Pagination {...pagination} page={page} onPageChange={setPage} />
       </div>
 
       {/* Block/Unblock Dialog */}
@@ -144,6 +151,14 @@ export default function CustomersListPage() {
         onConfirm={handleToggleStatus}
         onCancel={() => setToToggle(null)}
       />
+
+      {selected && (
+        <CustomerDetailsDrawer
+          customer={items.find((item) => item._id === selected._id) || selected}
+          onClose={closeDetails}
+          onToggleStatus={setToToggle}
+        />
+      )}
     </div>
   );
 }

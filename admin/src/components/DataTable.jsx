@@ -6,7 +6,7 @@ import Loader from './Loader';
  * columns: [{ key, header, render?(row), className? }]
  * rows: array of records (each should have an `_id`)
  */
-export default function DataTable({ columns, rows, loading, emptyLabel = 'No records found', onRowClick }) {
+export default function DataTable({ columns, rows, loading, emptyLabel = 'No records found', onRowClick, activeRowId }) {
   return (
     <div className="overflow-x-auto">
       <table className="w-full min-w-[640px] text-left text-sm">
@@ -43,7 +43,9 @@ export default function DataTable({ columns, rows, loading, emptyLabel = 'No rec
               <tr
                 key={row._id || row.id}
                 onClick={onRowClick ? () => onRowClick(row) : undefined}
-                className={`transition hover:bg-slate-50/80 ${onRowClick ? 'cursor-pointer' : ''}`}
+                className={`transition hover:bg-slate-50/80 ${onRowClick ? 'cursor-pointer' : ''} ${
+                  activeRowId && (row._id || row.id) === activeRowId ? 'bg-indigo-50/70' : ''
+                }`}
               >
                 {columns.map((col) => (
                   <td key={col.key} className={`px-4 py-3 align-middle text-slate-700 ${col.className || ''}`}>

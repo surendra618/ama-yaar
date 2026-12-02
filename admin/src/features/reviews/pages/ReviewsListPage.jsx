@@ -20,16 +20,17 @@ import {
 import api from '../../../lib/axios';
 import { getMediaUrl } from '../../../utils/mediaUrl';
 import ConfirmDialog from '../../../components/ConfirmDialog';
+import useSessionState from '../../../hooks/useSessionState';
 
 export default function ReviewsListPage() {
   const [reviews, setReviews] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'approved' | 'pending'
+  const [search, setSearch] = useSessionState('reviews.search', '');
+  const [statusFilter, setStatusFilter] = useSessionState('reviews.status', 'all'); // 'all' | 'approved' | 'pending'
   const [toDelete, setToDelete] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const [actionLoadingId, setActionLoadingId] = useState(null);
-  const [page, setPage] = useState(1);
+  const [page, setPage] = useSessionState('reviews.page', 1);
   const [pagination, setPagination] = useState({ total: 0, pages: 1 });
   const [activeMediaModal, setActiveMediaModal] = useState(null);
 

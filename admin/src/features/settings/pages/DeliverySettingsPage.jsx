@@ -339,8 +339,18 @@ export default function DeliverySettingsPage() {
     );
   }
 
+  const tabs = [
+    { id: 'delivery', label: 'Delivery Charges', icon: Truck },
+    { id: 'exchange', label: 'Exchange Policy & Charges', icon: RotateCcw },
+    { id: 'details', label: 'Description & Details Defaults', icon: FileText },
+    { id: 'shiprocket', label: 'Shiprocket', icon: Box, live: formData.shiprocketEnabled },
+    { id: 'logixwave', label: 'LogixWave OS', icon: Zap, iconClass: 'text-amber-500', badge: 'Own Platform' },
+    { id: 'contact', label: 'Contact & Support Info', icon: Phone },
+    { id: 'preview', label: 'Storefront Live Preview', icon: Eye },
+  ];
+
   return (
-    <div className="space-y-6 max-w-5xl">
+    <div className="space-y-6">
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-slate-200">
         <div>
@@ -387,96 +397,38 @@ export default function DeliverySettingsPage() {
         </div>
       )}
 
-      {/* Navigation Tabs */}
-      <div className="flex border-b border-slate-200 gap-2">
-        <button
-          type="button"
-          onClick={() => setActiveTab('delivery')}
-          className={`pb-3 px-3 text-xs font-semibold flex items-center gap-2 border-b-2 transition cursor-pointer ${activeTab === 'delivery'
-            ? 'border-indigo-600 text-indigo-600'
-            : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-        >
-          <Truck className="h-4 w-4" /> Delivery Charges
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('exchange')}
-          className={`pb-3 px-3 text-xs font-semibold flex items-center gap-2 border-b-2 transition cursor-pointer ${activeTab === 'exchange'
-            ? 'border-indigo-600 text-indigo-600'
-            : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-        >
-          <RotateCcw className="h-4 w-4" /> Exchange Policy & Charges
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('details')}
-          className={`pb-3 px-3 text-xs font-semibold flex items-center gap-2 border-b-2 transition cursor-pointer ${activeTab === 'details'
-            ? 'border-indigo-600 text-indigo-600'
-            : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-        >
-          <FileText className="h-4 w-4" /> Description & Details Defaults
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('shiprocket')}
-          className={`pb-3 px-3 text-xs font-semibold flex items-center gap-2 border-b-2 transition cursor-pointer ${activeTab === 'shiprocket'
-            ? 'border-indigo-600 text-indigo-600'
-            : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-        >
-          <Box className="h-4 w-4" /> Shiprocket
-          {formData.shiprocketEnabled && (
-            <span className="flex h-2 w-2 rounded-full bg-emerald-500" title="Active"></span>
-          )}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('logixwave')}
-          className={`pb-3 px-3 text-xs font-semibold flex items-center gap-2 border-b-2 transition cursor-pointer ${activeTab === 'logixwave'
-            ? 'border-indigo-600 text-indigo-600'
-            : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-        >
-          <Zap className="h-4 w-4 text-amber-500" /> LogixWave OS
-          <span className="text-[9px] bg-indigo-100 text-indigo-700 font-bold px-1.5 py-0.5 rounded-full uppercase">
-            Own Platform
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('contact')}
-          className={`pb-3 px-3 text-xs font-semibold flex items-center gap-2 border-b-2 transition cursor-pointer ${activeTab === 'contact'
-            ? 'border-indigo-600 text-indigo-600'
-            : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-        >
-          <Phone className="h-4 w-4" /> Contact &amp; Support Info
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('preview')}
-          className={`pb-3 px-3 text-xs font-semibold flex items-center gap-2 border-b-2 transition cursor-pointer ${activeTab === 'preview'
-            ? 'border-indigo-600 text-indigo-600'
-            : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-        >
-          <Eye className="h-4 w-4" /> Storefront Live Preview
-        </button>
+      {/* Navigation Tabs — one line, scroll if the window is narrow */}
+      <div className="flex flex-nowrap items-end gap-1 overflow-x-auto border-b border-slate-200">
+        {tabs.map(({ id, label, icon: Icon, iconClass, badge, live }) => {
+          const selected = activeTab === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setActiveTab(id)}
+              className={`-mb-px shrink-0 whitespace-nowrap border-b-2 px-3 pb-3 text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer ${
+                selected
+                  ? 'border-indigo-600 text-indigo-600'
+                  : 'border-transparent text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <Icon className={`h-4 w-4 shrink-0 ${iconClass || ''}`} />
+              <span>{label}</span>
+              {badge && (
+                <span className="shrink-0 whitespace-nowrap rounded-full bg-indigo-100 px-1.5 py-0.5 text-[9px] font-bold uppercase text-indigo-700">
+                  {badge}
+                </span>
+              )}
+              {live && <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" title="Active" />}
+            </button>
+          );
+        })}
       </div>
 
       {/* TAB 1: DELIVERY CHARGES */}
       {activeTab === 'delivery' && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div className="lg:col-span-2 space-y-6">
+        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
+          <div className="min-w-0 space-y-6">
             {/* Quick Presets */}
             <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
               <h3 className="text-xs font-bold text-slate-800 flex items-center gap-2 uppercase tracking-wider mb-2">
@@ -640,8 +592,8 @@ export default function DeliverySettingsPage() {
 
       {/* TAB 2: EXCHANGE POLICY & CHARGES */}
       {activeTab === 'exchange' && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div className="lg:col-span-2 space-y-6">
+        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
+          <div className="min-w-0 space-y-6">
             <form onSubmit={handleSubmit} className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs space-y-5">
               <h2 className="text-sm font-bold text-slate-900 pb-2 border-b border-slate-100 flex items-center gap-2">
                 <RotateCcw className="h-4 w-4 text-indigo-600" /> Exchange & Return Rules
@@ -767,8 +719,8 @@ export default function DeliverySettingsPage() {
 
       {/* TAB 3: DESCRIPTION & DETAILS DEFAULTS */}
       {activeTab === 'details' && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div className="lg:col-span-2 space-y-6">
+        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
+          <div className="min-w-0 space-y-6">
             <form onSubmit={handleSubmit} className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs space-y-5">
               <h2 className="text-sm font-bold text-slate-900 pb-2 border-b border-slate-100 flex items-center gap-2">
                 <FileText className="h-4 w-4 text-indigo-600" /> Default Product Details Specifications

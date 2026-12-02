@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { fetchPayments } from '../paymentsSlice';
 import DataTable from '../../../components/DataTable';
 import Pagination from '../../../components/Pagination';
 import StatusBadge from '../../../components/StatusBadge';
+import useSessionState from '../../../hooks/useSessionState';
 
 const FILTER_TABS = [
   { value: '', label: 'All' },
@@ -16,8 +17,8 @@ const FILTER_TABS = [
 export default function PaymentsListPage() {
   const dispatch = useDispatch();
   const { items, pagination, status } = useSelector((state) => state.payments);
-  const [filter, setFilter] = useState('');
-  const [page, setPage] = useState(1);
+  const [filter, setFilter] = useSessionState('payments.filter', '');
+  const [page, setPage] = useSessionState('payments.page', 1);
 
   useEffect(() => {
     dispatch(fetchPayments({ status: filter, page, limit: 10 }));
@@ -95,7 +96,7 @@ export default function PaymentsListPage() {
           </div>
         </div>
         <DataTable columns={columns} rows={items} loading={status === 'loading'} emptyLabel="No transactions found" />
-        <Pagination {...pagination} onPageChange={setPage} />
+        <Pagination {...pagination} page={page} onPageChange={setPage} />
       </div>
     </div>
   );

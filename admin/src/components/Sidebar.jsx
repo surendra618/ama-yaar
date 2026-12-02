@@ -129,7 +129,7 @@ export default function Sidebar() {
   return (
     <aside className="flex h-full w-64 shrink-0 flex-col border-r border-slate-200 bg-white shadow-xs select-none">
       {/* 1. Brand Header */}
-      <div className="flex h-20 items-center justify-between border-b border-slate-100 px-5 py-3">
+      <div className="flex h-20 items-center justify-center border-b border-slate-100 px-5 py-3">
         <AdminLogo size="md" />
       </div>
 

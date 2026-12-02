@@ -6,14 +6,15 @@ import DataTable from '../../../components/DataTable';
 import Pagination from '../../../components/Pagination';
 import StatusBadge from '../../../components/StatusBadge';
 import ConfirmDialog from '../../../components/ConfirmDialog';
+import useSessionState from '../../../hooks/useSessionState';
 
 export default function TeamAdminsPage() {
   const dispatch = useDispatch();
   const { items, pagination, status } = useSelector((state) => state.users);
   const { user: currentAdmin } = useSelector((state) => state.auth);
 
-  const [search, setSearch] = useState('');
-  const [page, setPage] = useState(1);
+  const [search, setSearch] = useSessionState('team.search', '');
+  const [page, setPage] = useSessionState('team.page', 1);
   const [toToggle, setToToggle] = useState(null);
 
   // Add Admin modal state
@@ -227,7 +228,7 @@ export default function TeamAdminsPage() {
           loading={status === 'loading'}
           emptyLabel="No admin members found"
         />
-        <Pagination {...pagination} onPageChange={setPage} />
+        <Pagination {...pagination} page={page} onPageChange={setPage} />
       </div>
 
       {/* Add Admin Modal */}

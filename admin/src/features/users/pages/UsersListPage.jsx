@@ -7,6 +7,7 @@ import DataTable from '../../../components/DataTable';
 import Pagination from '../../../components/Pagination';
 import StatusBadge from '../../../components/StatusBadge';
 import ConfirmDialog from '../../../components/ConfirmDialog';
+import useSessionState from '../../../hooks/useSessionState';
 
 export default function UsersListPage() {
   const dispatch = useDispatch();
@@ -14,8 +15,8 @@ export default function UsersListPage() {
   const { items, pagination, status } = useSelector((state) => state.users);
   const { user: currentAdmin } = useSelector((state) => state.auth);
 
-  const [search, setSearch] = useState('');
-  const [page, setPage] = useState(1);
+  const [search, setSearch] = useSessionState('users.search', '');
+  const [page, setPage] = useSessionState('users.page', 1);
   const [toToggle, setToToggle] = useState(null);
 
   // Add Admin modal state
@@ -231,7 +232,7 @@ export default function UsersListPage() {
           emptyLabel="No users found"
           onRowClick={(u) => navigate(`/users/${u._id}`)}
         />
-        <Pagination {...pagination} onPageChange={setPage} />
+        <Pagination {...pagination} page={page} onPageChange={setPage} />
       </div>
 
       {/* Add Admin Modal */}

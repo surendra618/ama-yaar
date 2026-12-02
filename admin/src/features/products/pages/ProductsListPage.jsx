@@ -8,17 +8,18 @@ import Pagination from '../../../components/Pagination';
 import ConfirmDialog from '../../../components/ConfirmDialog';
 import BulkImportModal from '../components/BulkImportModal';
 import getMediaUrl from '../../../utils/mediaUrl';
+import useSessionState from '../../../hooks/useSessionState';
 
 export default function ProductsListPage() {
   const dispatch = useDispatch();
   const { items, counts, categories, pagination, status } = useSelector((state) => state.products);
-  const [search, setSearch] = useState('');
-  const [uncategorizedOnly, setUncategorizedOnly] = useState(false);
-  const [statusFilter, setStatusFilter] = useState('all');
-  const [categoryFilter, setCategoryFilter] = useState('');
-  const [tagFilter, setTagFilter] = useState('');
-  const [sort, setSort] = useState('newest');
-  const [page, setPage] = useState(1);
+  const [search, setSearch] = useSessionState('products.search', '');
+  const [uncategorizedOnly, setUncategorizedOnly] = useSessionState('products.uncategorized', false);
+  const [statusFilter, setStatusFilter] = useSessionState('products.status', 'all');
+  const [categoryFilter, setCategoryFilter] = useSessionState('products.category', '');
+  const [tagFilter, setTagFilter] = useSessionState('products.tag', '');
+  const [sort, setSort] = useSessionState('products.sort', 'newest');
+  const [page, setPage] = useSessionState('products.page', 1);
   const [toDelete, setToDelete] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const [togglingId, setTogglingId] = useState(null);
@@ -377,7 +378,7 @@ export default function ProductsListPage() {
         </div>
 
         <DataTable columns={columns} rows={items} loading={status === 'loading'} emptyLabel="No products found" />
-        <Pagination {...pagination} onPageChange={setPage} />
+        <Pagination {...pagination} page={page} onPageChange={setPage} />
       </div>
 
       <ConfirmDialog

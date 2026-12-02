@@ -22,13 +22,15 @@ import {
 import api from '../../../lib/axios';
 import DataTable from '../../../components/DataTable';
 import Pagination from '../../../components/Pagination';
+import useSessionState from '../../../hooks/useSessionState';
 
 export default function CreatorsListPage() {
   const [creators, setCreators] = useState([]);
   const [payouts, setPayouts] = useState([]);
-  const [tab, setTab] = useState('creators'); // 'creators' | 'payouts'
-  const [statusFilter, setStatusFilter] = useState('all');
-  const [search, setSearch] = useState('');
+  const [tab, setTab] = useSessionState('creators.tab', 'creators'); // 'creators' | 'payouts'
+  const [statusFilter, setStatusFilter] = useSessionState('creators.status', 'all');
+  const [search, setSearch] = useSessionState('creators.search', '');
+  const [page, setPage] = useSessionState('creators.page', 1);
   const [loading, setLoading] = useState(true);
   const [pagination, setPagination] = useState({ page: 1, limit: 15, total: 0, pages: 1 });
 
@@ -99,7 +101,7 @@ export default function CreatorsListPage() {
     try {
       setLoading(true);
       const res = await api.get('/creators/admin/list', {
-        params: { status: statusFilter, search, page: pagination.page, limit: 15 },
+        params: { status: statusFilter, search, page, limit: 15 },
       });
       setCreators(res.data?.data?.creators || []);
       setPagination(res.data?.data?.pagination || { page: 1, limit: 15, total: 0, pages: 1 });
@@ -114,7 +116,7 @@ export default function CreatorsListPage() {
     try {
       setLoading(true);
       const res = await api.get('/creators/admin/payouts', {
-        params: { page: pagination.page, limit: 15 },
+        params: { page, limit: 15 },
       });
       setPayouts(res.data?.data?.payouts || []);
       setPagination(res.data?.data?.pagination || { page: 1, limit: 15, total: 0, pages: 1 });
@@ -131,7 +133,7 @@ export default function CreatorsListPage() {
     } else {
       fetchPayouts();
     }
-  }, [tab, statusFilter, search, pagination.page]);
+  }, [tab, statusFilter, search, page]);
 
   const handleUpdateStatus = async (id, newStatus, reason = '') => {
     try {
@@ -187,7 +189,7 @@ export default function CreatorsListPage() {
         {/* Tab Toggle */}
         <div className="flex items-center rounded-xl bg-slate-100 p-1 border border-slate-200/80">
           <button
-            onClick={() => { setTab('creators'); setPagination((p) => ({ ...p, page: 1 })); }}
+            onClick={() => { setTab('creators'); setPage(1); }}
             className={`rounded-lg px-4 py-1.5 text-xs font-bold transition ${
               tab === 'creators' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
             }`}
@@ -195,7 +197,7 @@ export default function CreatorsListPage() {
             Creators &amp; Applications
           </button>
           <button
-            onClick={() => { setTab('payouts'); setPagination((p) => ({ ...p, page: 1 })); }}
+            onClick={() => { setTab('payouts'); setPage(1); }}
             className={`rounded-lg px-4 py-1.5 text-xs font-bold transition ${
               tab === 'payouts' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
             }`}
@@ -214,7 +216,7 @@ export default function CreatorsListPage() {
               {['all', 'submitted', 'approved', 'rejected', 'suspended'].map((st) => (
                 <button
                   key={st}
-                  onClick={() => { setStatusFilter(st); setPagination((p) => ({ ...p, page: 1 })); }}
+                  onClick={() => { setStatusFilter(st); setPage(1); }}
                   className={`rounded-lg px-3 py-1.5 text-xs font-bold uppercase tracking-wider transition ${
                     statusFilter === st
                       ? 'bg-slate-900 text-white'
@@ -316,10 +318,10 @@ export default function CreatorsListPage() {
           </div>
 
           <Pagination
-            page={pagination.page}
+            page={page}
             pages={pagination.pages}
             total={pagination.total}
-            onPageChange={(p) => setPagination((prev) => ({ ...prev, page: p }))}
+            onPageChange={setPage}
           />
         </div>
       )}

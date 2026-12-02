@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import { Eye } from 'lucide-react';
@@ -6,6 +6,7 @@ import { fetchReturns } from '../returnsSlice';
 import DataTable from '../../../components/DataTable';
 import Pagination from '../../../components/Pagination';
 import StatusBadge from '../../../components/StatusBadge';
+import useSessionState from '../../../hooks/useSessionState';
 
 const TABS = [
   { value: '', label: 'All' },
@@ -20,8 +21,8 @@ export default function ReturnsListPage() {
   const dispatch = useDispatch();
   const navigate = useNavigate();
   const { items, pagination, status } = useSelector((state) => state.returns);
-  const [tab, setTab] = useState('');
-  const [page, setPage] = useState(1);
+  const [tab, setTab] = useSessionState('returns.tab', '');
+  const [page, setPage] = useSessionState('returns.page', 1);
 
   useEffect(() => {
     dispatch(fetchReturns({ status: tab, page, limit: 10 }));
@@ -114,7 +115,7 @@ export default function ReturnsListPage() {
           emptyLabel="No return requests found"
           onRowClick={(r) => navigate(`/returns/${r._id}`)}
         />
-        <Pagination {...pagination} onPageChange={setPage} />
+        <Pagination {...pagination} page={page} onPageChange={setPage} />
       </div>
     </div>
   );

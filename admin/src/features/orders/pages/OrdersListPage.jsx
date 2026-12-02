@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import { Search, Eye, Box } from 'lucide-react';
@@ -6,6 +6,7 @@ import { fetchOrders } from '../ordersSlice';
 import DataTable from '../../../components/DataTable';
 import Pagination from '../../../components/Pagination';
 import StatusBadge from '../../../components/StatusBadge';
+import useSessionState from '../../../hooks/useSessionState';
 
 const STATUS_TABS = [
   { value: 'all', label: 'All' },
@@ -21,9 +22,9 @@ export default function OrdersListPage() {
   const dispatch = useDispatch();
   const navigate = useNavigate();
   const { items, pagination, status } = useSelector((state) => state.orders);
-  const [search, setSearch] = useState('');
-  const [tab, setTab] = useState('all');
-  const [page, setPage] = useState(1);
+  const [search, setSearch] = useSessionState('orders.search', '');
+  const [tab, setTab] = useSessionState('orders.tab', 'all');
+  const [page, setPage] = useSessionState('orders.page', 1);
 
   useEffect(() => {
     dispatch(fetchOrders({ search, status: tab, page, limit: 10 }));
@@ -163,7 +164,7 @@ export default function OrdersListPage() {
           emptyLabel="No orders found"
           onRowClick={(o) => navigate(`/orders/${o._id}`)}
         />
-        <Pagination {...pagination} onPageChange={setPage} />
+        <Pagination {...pagination} page={page} onPageChange={setPage} />
       </div>
     </div>
   );
