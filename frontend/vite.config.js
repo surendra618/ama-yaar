@@ -5,10 +5,11 @@ export default defineConfig({
   plugins: [
     react(),
     {
-      name: 'admin-trailing-slash',
+      name: 'admin-slash-redirect',
       configureServer(server) {
         server.middlewares.use((req, res, next) => {
-          if (req.url === '/admin') {
+          const path = req.url?.split('?')[0];
+          if (path === '/admin') {
             res.writeHead(302, { Location: '/admin/' });
             res.end();
             return;
@@ -26,6 +27,8 @@ export default defineConfig({
       '/api': {
         target: 'http://localhost:5000',
         changeOrigin: true,
+        timeout: 120000,
+        proxyTimeout: 120000,
       },
       '/uploads': {
         target: 'http://localhost:5000',

@@ -23,7 +23,7 @@ export default function Loader({
     <div className="flex flex-col items-center justify-center gap-2 select-none">
       <div className={`relative flex items-center justify-center ${imgSizeClass}`}>
         <img
-          src="/loading-sm.gif"
+          src={`${import.meta.env.BASE_URL}loading-sm.gif`}
           alt="Loading..."
           className="w-full h-full object-contain pointer-events-none mix-blend-multiply"
           loading="eager"

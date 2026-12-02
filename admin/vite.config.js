@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react';
 import path from 'path';
 
 export default defineConfig({
-  base: process.env.VITE_ADMIN_BASE || '/',
+  base: process.env.VITE_ADMIN_BASE || '/admin/',
   plugins: [react()],
   resolve: {
     dedupe: ['react', 'react-dom'],
@@ -20,6 +20,8 @@ export default defineConfig({
       '/api': {
         target: 'http://localhost:5000',
         changeOrigin: true,
+        timeout: 120000,
+        proxyTimeout: 120000,
       },
       '/uploads': {
         target: 'http://localhost:5000',

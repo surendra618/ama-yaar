@@ -16,13 +16,22 @@ async function uploadMediaFile(file) {
   const isVideo = file.mimetype.startsWith('video/');
   const isPdf = file.mimetype === 'application/pdf';
 
-  // Try Cloudinary if configured
+  // Send the original bytes. A base64 data URI is about a third larger and
+  // keeps the request open long enough for several phone photos to time out.
   if (env.cloudinary.cloudName && env.cloudinary.apiKey && env.cloudinary.apiSecret) {
     try {
-      const base64 = `data:${file.mimetype};base64,${file.buffer.toString('base64')}`;
-      const result = await cloudinary.uploader.upload(base64, {
-        folder: 'ama-yaar',
-        resource_type: isVideo ? 'video' : (isPdf ? 'raw' : 'image'),
+      const result = await new Promise((resolve, reject) => {
+        const stream = cloudinary.uploader.upload_stream(
+          {
+            folder: 'ama-yaar',
+            resource_type: isVideo ? 'video' : (isPdf ? 'raw' : 'image'),
+          },
+          (err, uploaded) => {
+            if (err) reject(err);
+            else resolve(uploaded);
+          }
+        );
+        stream.end(file.buffer);
       });
       return {
         url: result.secure_url,
@@ -37,19 +46,11 @@ async function uploadMediaFile(file) {
     }
   }
 
-  // Fallback: Save locally to public/uploads or /tmp in serverless
+  // Fallback: Save locally to public/uploads (skip /tmp in serverless since it's ephemeral and not served)
   try {
-    let uploadDir = path.join(__dirname, '../../../public/uploads');
-    try {
-      if (!fs.existsSync(uploadDir)) {
-        fs.mkdirSync(uploadDir, { recursive: true });
-      }
-    } catch (dirErr) {
-      // In serverless environments like Vercel, root is read-only so use /tmp
-      uploadDir = '/tmp/uploads';
-      if (!fs.existsSync(uploadDir)) {
-        fs.mkdirSync(uploadDir, { recursive: true });
-      }
+    const uploadDir = path.join(__dirname, '../../../public/uploads');
+    if (!fs.existsSync(uploadDir)) {
+      fs.mkdirSync(uploadDir, { recursive: true });
     }
 
     const prefix = isVideo ? 'video' : (isPdf ? 'pdf' : 'img');
@@ -64,13 +65,7 @@ async function uploadMediaFile(file) {
       filename,
     };
   } catch (fsWriteErr) {
-    // If local disk writing fails completely, return inline base64 data URI so user data is never lost
-    const mime = file.mimetype || (isVideo ? 'video/mp4' : 'image/jpeg');
-    const dataUrl = `data:${mime};base64,${file.buffer.toString('base64')}`;
-    return {
-      url: dataUrl,
-      filename: file.originalname || (isVideo ? 'video.mp4' : 'image.jpg'),
-    };
+    throw new ApiError(500, 'Could not store the uploaded file. Try a smaller image.');
   }
 }
 

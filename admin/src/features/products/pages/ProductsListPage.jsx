@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
-import { Plus, Search, Pencil, Trash2, Star, CheckCircle2, FileSpreadsheet } from 'lucide-react';
-import { fetchProducts, updateProduct, deleteProduct } from '../productsSlice';
+import { Plus, Search, Pencil, Trash2, Star, CheckCircle2, FileSpreadsheet, RotateCcw } from 'lucide-react';
+import { fetchProducts, fetchCategoriesForSelect, updateProduct, deleteProduct } from '../productsSlice';
 import DataTable from '../../../components/DataTable';
 import Pagination from '../../../components/Pagination';
 import ConfirmDialog from '../../../components/ConfirmDialog';
@@ -11,18 +11,52 @@ import getMediaUrl from '../../../utils/mediaUrl';
 
 export default function ProductsListPage() {
   const dispatch = useDispatch();
-  const { items, pagination, status } = useSelector((state) => state.products);
+  const { items, counts, categories, pagination, status } = useSelector((state) => state.products);
   const [search, setSearch] = useState('');
   const [uncategorizedOnly, setUncategorizedOnly] = useState(false);
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [categoryFilter, setCategoryFilter] = useState('');
+  const [tagFilter, setTagFilter] = useState('');
+  const [sort, setSort] = useState('newest');
   const [page, setPage] = useState(1);
   const [toDelete, setToDelete] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const [togglingId, setTogglingId] = useState(null);
   const [importModalOpen, setImportModalOpen] = useState(false);
 
+  const buildFilterParams = (targetPage = page) => {
+    const params = { search, page: targetPage, limit: 10, sort, includeCounts: 'true' };
+    if (statusFilter === 'active') params.isActive = 'true';
+    else if (statusFilter === 'inactive') params.isActive = 'false';
+    else if (statusFilter === 'low_stock') params.stockStatus = 'low_stock';
+    else if (statusFilter === 'out_of_stock') params.stockStatus = 'out_of_stock';
+    if (categoryFilter) params.category = categoryFilter;
+    if (tagFilter) params[tagFilter] = 'true';
+    if (uncategorizedOnly) params.uncategorized = 'true';
+    return params;
+  };
+
   useEffect(() => {
-    dispatch(fetchProducts({ search, page, limit: 10, uncategorized: uncategorizedOnly ? 'true' : undefined }));
-  }, [dispatch, search, page, uncategorizedOnly]);
+    dispatch(fetchCategoriesForSelect());
+  }, [dispatch]);
+
+  useEffect(() => {
+    dispatch(fetchProducts(buildFilterParams()));
+  }, [dispatch, search, statusFilter, categoryFilter, tagFilter, sort, page, uncategorizedOnly]);
+
+  const hasActiveFilters = Boolean(
+    search || uncategorizedOnly || statusFilter !== 'all' || categoryFilter || tagFilter || sort !== 'newest'
+  );
+
+  const handleResetFilters = () => {
+    setSearch('');
+    setUncategorizedOnly(false);
+    setStatusFilter('all');
+    setCategoryFilter('');
+    setTagFilter('');
+    setSort('newest');
+    setPage(1);
+  };
 
   const handleToggleActive = async (p) => {
     setTogglingId(p._id);
@@ -200,34 +234,142 @@ export default function ProductsListPage() {
       </div>
 
       <div className="rounded-lg border border-slate-200 bg-white shadow-sm overflow-hidden">
-        <div className="border-b border-slate-100 p-3.5 bg-slate-50/40 flex flex-wrap items-center justify-between gap-3">
-          <div className="relative max-w-xs flex-1 min-w-[200px]">
-            <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-            <input
-              type="text"
-              placeholder="Search products…"
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                setPage(1);
-              }}
-              className="w-full rounded-md border border-slate-200 py-1.5 pl-9 pr-3 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 bg-white"
-            />
+        <div className="space-y-3 border-b border-slate-100 p-3.5 bg-slate-50/40">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex flex-wrap items-center gap-2 flex-1">
+              <div className="relative max-w-xs w-full">
+                <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                <input
+                  type="text"
+                  placeholder="Search products…"
+                  value={search}
+                  onChange={(e) => {
+                    setSearch(e.target.value);
+                    setPage(1);
+                  }}
+                  className="w-full rounded-md border border-slate-200 py-1.5 pl-9 pr-3 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 bg-white"
+                />
+              </div>
+
+              <select
+                value={categoryFilter}
+                onChange={(e) => {
+                  setCategoryFilter(e.target.value);
+                  setPage(1);
+                }}
+                className="rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 focus:border-indigo-500 focus:outline-none cursor-pointer"
+              >
+                <option value="">All Categories</option>
+                {(Array.isArray(categories) ? categories : []).map((cat) => (
+                  <option key={cat._id} value={cat._id}>
+                    {cat.name}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={tagFilter}
+                onChange={(e) => {
+                  setTagFilter(e.target.value);
+                  setPage(1);
+                }}
+                className="rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 focus:border-indigo-500 focus:outline-none cursor-pointer"
+              >
+                <option value="">All Tags</option>
+                <option value="isFeatured">Featured</option>
+                <option value="isBestSeller">Best Seller</option>
+                <option value="isTrending">Trending</option>
+                <option value="isNewArrival">New Arrival</option>
+              </select>
+
+              <select
+                value={sort}
+                onChange={(e) => {
+                  setSort(e.target.value);
+                  setPage(1);
+                }}
+                className="rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 focus:border-indigo-500 focus:outline-none cursor-pointer"
+              >
+                <option value="newest">Sort: Featured &amp; Newest</option>
+                <option value="price-asc">Price: Low to High</option>
+                <option value="price-desc">Price: High to Low</option>
+                <option value="stock-asc">Stock: Low to High</option>
+                <option value="stock-desc">Stock: High to Low</option>
+                <option value="discount-desc">Discount: High to Low</option>
+              </select>
+
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={handleResetFilters}
+                  className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-bold text-rose-600 hover:bg-rose-100 transition cursor-pointer"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  Reset
+                </button>
+              )}
+            </div>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              setPage(1);
-              setUncategorizedOnly((v) => !v);
-            }}
-            className={`rounded-md border px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
-              uncategorizedOnly
-                ? 'border-amber-500 bg-amber-50 text-amber-800 shadow-2xs'
-                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-            }`}
-          >
-            {uncategorizedOnly ? 'Showing Uncategorized Only' : 'Filter: Uncategorized'}
-          </button>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {[
+              { key: 'all', label: 'All', count: counts?.all },
+              { key: 'active', label: 'Active', count: counts?.active },
+              { key: 'inactive', label: 'Inactive', count: counts?.inactive },
+              { key: 'low_stock', label: 'Low Stock', count: counts?.lowStock },
+              { key: 'out_of_stock', label: 'Out of Stock', count: counts?.outOfStock },
+            ].map((tab) => {
+              const active = statusFilter === tab.key;
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => {
+                    setStatusFilter(tab.key);
+                    setPage(1);
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
+                    active
+                      ? tab.key === 'out_of_stock'
+                        ? 'bg-rose-600 text-white shadow-xs'
+                        : tab.key === 'low_stock'
+                        ? 'bg-amber-500 text-white shadow-xs'
+                        : tab.key === 'inactive'
+                        ? 'bg-slate-700 text-white shadow-xs'
+                        : tab.key === 'active'
+                        ? 'bg-emerald-600 text-white shadow-xs'
+                        : 'bg-slate-900 text-white shadow-xs'
+                      : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  {typeof tab.count === 'number' && (
+                    <span
+                      className={`rounded px-1.5 py-0.2 text-[10px] font-extrabold ${
+                        active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+                      }`}
+                    >
+                      {tab.count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => {
+                setPage(1);
+                setUncategorizedOnly((v) => !v);
+              }}
+              className={`rounded-md border px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
+                uncategorizedOnly
+                  ? 'border-amber-500 bg-amber-50 text-amber-800 shadow-2xs'
+                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              {uncategorizedOnly ? 'Showing Uncategorized Only' : 'Filter: Uncategorized'}
+            </button>
+          </div>
         </div>
 
         <DataTable columns={columns} rows={items} loading={status === 'loading'} emptyLabel="No products found" />
@@ -246,7 +388,7 @@ export default function ProductsListPage() {
       <BulkImportModal
         open={importModalOpen}
         onClose={() => setImportModalOpen(false)}
-        onSuccess={() => dispatch(fetchProducts({ search, page: 1, limit: 10 }))}
+        onSuccess={() => dispatch(fetchProducts(buildFilterParams(1)))}
       />
     </div>
   );

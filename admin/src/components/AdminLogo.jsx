@@ -13,7 +13,7 @@ export default function AdminLogo({ size = 'md', className = '' }) {
   return (
     <Link to="/" className={`group inline-flex items-center ${className}`}>
       <img
-        src="/logo.png"
+        src={`${import.meta.env.BASE_URL}logo.png`}
         alt="AMA-YAAR"
         className={`${heights[size] || 'h-13'} w-auto object-contain transition-transform group-hover:scale-105`}
       />
