@@ -40,7 +40,7 @@ api.interceptors.response.use(
       localStorage.removeItem('ay_admin_token');
       localStorage.removeItem('ay_admin_user');
       if (!window.location.pathname.includes('/login')) {
-        window.location.href = '/login';
+        window.location.href = `${import.meta.env.BASE_URL}login`;
       }
     }
     return Promise.reject(error);

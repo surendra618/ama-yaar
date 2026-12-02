@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 import path from 'path';
 
 export default defineConfig({
+  base: '/admin/',
   plugins: [react()],
   resolve: {
     dedupe: ['react', 'react-dom'],
@@ -14,5 +15,17 @@ export default defineConfig({
   server: {
     host: '0.0.0.0',
     port: 5174,
+    allowedHosts: ['.ngrok-free.app', '.ngrok-free.dev', '.ngrok.io', '.ngrok.app'],
+    proxy: {
+      '/api': {
+        target: 'http://localhost:5005',
+        changeOrigin: true,
+      },
+      '/socket.io': {
+        target: 'http://localhost:5005',
+        changeOrigin: true,
+        ws: true,
+      },
+    },
   },
 });

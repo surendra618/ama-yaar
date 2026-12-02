@@ -87,6 +87,7 @@ export default function ProductFormPage() {
   const [featureInput, setFeatureInput] = useState('');
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState('');
+  const [saveNotice, setSaveNotice] = useState('');
   const [previewTab, setPreviewTab] = useState('card'); // 'card' | 'details' | 'sizeChart'
   const [storefrontActiveTab, setStorefrontActiveTab] = useState('description'); // 'description' | 'details' | 'exchange'
   const [isSizeModalPreviewOpen, setIsSizeModalPreviewOpen] = useState(false);
@@ -424,9 +425,15 @@ export default function ProductFormPage() {
       images: currentImages.filter(Boolean),
     };
 
+    setSaveNotice('');
     const action = isEdit ? updateProduct({ id, payload }) : createProduct(payload);
     const result = await dispatch(action);
-    if (!result.error) navigate('/products');
+    if (result.error) return;
+    if (isEdit) {
+      setSaveNotice('Product updated');
+      return;
+    }
+    navigate('/products');
   };
 
   const discountPercent =
@@ -439,7 +446,7 @@ export default function ProductFormPage() {
     : null;
 
   return (
-    <div className="mx-auto max-w-6xl space-y-5 pb-16">
+    <div className="mx-auto max-w-6xl space-y-5 pb-24">
       {/* Header */}
       <div className="flex items-center justify-between">
         <button
@@ -1879,22 +1886,28 @@ export default function ProductFormPage() {
           )}
         </div>
 
-          {/* Form Actions */}
-          <div className="flex items-center justify-end gap-2.5 pt-2">
-            <button
-              type="button"
-              onClick={() => navigate('/products')}
-              className="rounded-md border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={saving || uploading}
-              className="inline-flex items-center gap-1.5 rounded-md bg-black px-6 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-neutral-800 active:scale-95 disabled:opacity-60 cursor-pointer"
-            >
-              <Save className="h-3.5 w-3.5" /> {saving ? 'Saving...' : isEdit ? 'Update Product' : 'Create Product'}
-            </button>
+          <div className="fixed bottom-0 left-0 right-0 z-30 border-t border-slate-200 bg-white/95 px-4 py-3 shadow-[0_-6px_20px_rgba(15,23,42,0.06)] backdrop-blur md:left-64 sm:px-6">
+            <div className="mx-auto flex max-w-6xl items-center justify-end gap-2.5">
+              {saveNotice && (
+                <span className="mr-auto inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
+                  <Check className="h-3.5 w-3.5" /> {saveNotice}
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => navigate('/products')}
+                className="rounded-md border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={saving || uploading}
+                className="inline-flex items-center gap-1.5 rounded-md bg-black px-6 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-neutral-800 active:scale-95 disabled:opacity-60 cursor-pointer"
+              >
+                <Save className="h-3.5 w-3.5" /> {saving ? 'Saving...' : isEdit ? 'Update Product' : 'Create Product'}
+              </button>
+            </div>
           </div>
         </form>
 

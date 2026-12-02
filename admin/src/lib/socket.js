@@ -4,7 +4,9 @@ const socketUrl =
   import.meta.env.VITE_SOCKET_URL ||
   (import.meta.env.MODE === 'production'
     ? 'https://ama-yaar.vercel.app'
-    : 'http://192.168.1.12:5000');
+    : typeof window !== 'undefined'
+      ? window.location.origin
+      : 'http://localhost:5005');
 
 export const socket = io(socketUrl, {
   transports: ['websocket', 'polling'],
