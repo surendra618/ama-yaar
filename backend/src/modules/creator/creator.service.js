@@ -284,8 +284,11 @@ async function getCreatorDashboard(userId) {
     .limit(12)
     .lean();
 
+  const couponStatus = await getCreatorCouponStatus(creator);
+
   return {
     creator,
+    couponStatus,
     stats: {
       clicks: creator.metrics.clicks || 0,
       orders: creator.metrics.orders || 0,
@@ -387,7 +390,11 @@ async function requestPayout(userId, amount) {
 async function listCreatorsAdmin(query = {}) {
   const { status, search, page = 1, limit = 20 } = query;
   const filter = {};
-  if (status && status !== 'all') filter.status = status;
+  if (status === 'coupon_requested') {
+    filter.couponRequestStatus = 'pending';
+  } else if (status && status !== 'all') {
+    filter.status = status;
+  }
   if (search) {
     filter.$or = [
       { name: { $regex: search, $options: 'i' } },
@@ -406,14 +413,192 @@ async function listCreatorsAdmin(query = {}) {
     .limit(Number(limit))
     .lean();
 
+  const codes = creators.map((creator) => creator.couponCode).filter(Boolean);
+  const coupons = codes.length
+    ? await Coupon.find({ code: { $in: codes } }).select('code isActive startDate expiryDate usageLimit usedCount').lean()
+    : [];
+  const couponsByCode = new Map(coupons.map((coupon) => [coupon.code, coupon]));
+  creators.forEach((creator) => {
+    creator.couponStatus = buildCouponStatus(creator, creator.couponCode ? couponsByCode.get(creator.couponCode) : null);
+  });
+
+  const pendingCouponRequests = await Creator.countDocuments({ couponRequestStatus: 'pending' });
+
   return {
     creators,
+    pendingCouponRequests,
     pagination: {
       total,
       page: Number(page),
       limit: Number(limit),
       pages: Math.ceil(total / Number(limit)) || 1,
     },
+  };
+}
+
+function describeCoupon(coupon) {
+  const now = new Date();
+  if (!coupon) return 'missing';
+  if (coupon.isActive === false) return 'inactive';
+  if (coupon.startDate && new Date(coupon.startDate) > now) return 'inactive';
+  if (coupon.expiryDate && new Date(coupon.expiryDate) < now) return 'expired';
+  if (Number(coupon.usageLimit) > 0 && Number(coupon.usedCount) >= Number(coupon.usageLimit)) return 'inactive';
+  return 'active';
+}
+
+function couponReasonLabel(state) {
+  if (state === 'missing') return 'deleted';
+  if (state === 'expired') return 'expired';
+  if (state === 'inactive') return 'inactive';
+  return 'active';
+}
+
+function buildCouponStatus(creator, coupon) {
+  const state = describeCoupon(coupon);
+  return {
+    state,
+    label: couponReasonLabel(state),
+    code: creator?.couponCode || '',
+    requestStatus: creator?.couponRequestStatus || 'none',
+    requestReason: creator?.couponRequestReason || '',
+    requestedAt: creator?.couponRequestedAt || null,
+    expiryDate: coupon?.expiryDate || null,
+  };
+}
+
+async function getCreatorCouponStatus(creator) {
+  const coupon = creator?.couponCode
+    ? await Coupon.findOne({ code: creator.couponCode })
+      .select('code isActive startDate expiryDate usageLimit usedCount')
+      .lean()
+    : null;
+  return buildCouponStatus(creator, coupon);
+}
+
+async function requestCouponRenewal(userId) {
+  const creator = await Creator.findOne({ user: userId });
+  if (!creator) throw new ApiError(404, 'Creator profile not found.');
+  if (creator.status !== 'approved') {
+    throw new ApiError(400, 'Only approved creators can request a coupon.');
+  }
+  if (creator.couponRequestStatus === 'pending') {
+    throw new ApiError(400, 'Your coupon request is already pending with admin.');
+  }
+
+  const current = await getCreatorCouponStatus(creator);
+  if (current.state === 'active') {
+    throw new ApiError(400, 'Your coupon is still active.');
+  }
+
+  creator.couponRequestStatus = 'pending';
+  creator.couponRequestReason = current.label;
+  creator.couponRequestedAt = new Date();
+  await creator.save();
+
+  const reasonLabel = current.label;
+  notifyAdmins({
+    event: 'couponRequest',
+    subject: `Creator coupon request: ${creator.name}`,
+    html: `
+      <div style="font-family:sans-serif;padding:16px;">
+        <h2>Creator coupon request</h2>
+        <p><strong>${creator.name}</strong> asked for a new coupon because their code is <strong>${reasonLabel}</strong>.</p>
+        <p><strong>Email:</strong> ${creator.email}</p>
+        <p><strong>Code:</strong> ${creator.couponCode || 'Not set'}</p>
+        <p>The request is pending in the admin creators list.</p>
+        <a href="${env.adminUrl || ''}/creators" style="display:inline-block;margin-top:10px;padding:8px 14px;background:#111;color:#fff;text-decoration:none;border-radius:6px;">Review in Admin</a>
+      </div>
+    `,
+    text: `${creator.name} (${creator.email}) requested a new coupon because theirs is ${reasonLabel}.`,
+  }).catch(() => {});
+
+  if (creator.email) {
+    sendEmail({
+      to: creator.email,
+      subject: 'We received your AMA-YAAR coupon request',
+      html: `
+        <div style="font-family:sans-serif;max-width:520px;margin:auto;padding:20px;color:#111;">
+          <p>Hi ${creator.name},</p>
+          <p>We received your request for a new audience coupon because your current code is <strong>${reasonLabel}</strong>. It is pending with our team.</p>
+        </div>
+      `,
+      text: `Hi ${creator.name}, we received your coupon request. It is pending with our team.`,
+    }).catch(() => {});
+  }
+
+  return { couponStatus: await getCreatorCouponStatus(creator) };
+}
+
+async function reissueCreatorCoupon(creator) {
+  if (!creator.couponCode) {
+    creator.couponCode = `AY${creator.creatorCode}`;
+  }
+
+  const discountValue = Number(creator.customerDiscountRate);
+  const safeDiscount = Number.isFinite(discountValue) ? discountValue : 5;
+  const now = new Date();
+  const expiry = new Date();
+  expiry.setFullYear(now.getFullYear() + 2);
+
+  let coupon = await Coupon.findOne({ code: creator.couponCode });
+  if (!coupon) {
+    coupon = await Coupon.create({
+      code: creator.couponCode,
+      discountType: 'percentage',
+      discountValue: safeDiscount,
+      minOrderValue: 499,
+      startDate: now,
+      expiryDate: expiry,
+      isActive: true,
+      usageLimit: 0,
+    });
+  } else {
+    coupon.discountType = 'percentage';
+    coupon.discountValue = safeDiscount;
+    coupon.isActive = true;
+    if (!coupon.startDate || coupon.startDate > now) coupon.startDate = now;
+    if (!coupon.expiryDate || coupon.expiryDate < now) coupon.expiryDate = expiry;
+    if (Number(coupon.usageLimit) > 0 && Number(coupon.usedCount) >= Number(coupon.usageLimit)) {
+      coupon.usageLimit = 0;
+    }
+    await coupon.save();
+  }
+
+  creator.couponRequestStatus = 'none';
+  creator.couponRequestReason = '';
+  await creator.save();
+  return coupon;
+}
+
+async function fulfillCouponRequestAdmin(id) {
+  const creator = await Creator.findById(id);
+  if (!creator) throw new ApiError(404, 'Creator not found');
+  if (creator.status !== 'approved') {
+    throw new ApiError(400, 'Approve this creator before issuing a coupon.');
+  }
+
+  const coupon = await reissueCreatorCoupon(creator);
+
+  if (creator.email) {
+    sendEmail({
+      to: creator.email,
+      subject: 'Your AMA-YAAR creator coupon is active again',
+      html: `
+        <div style="font-family:sans-serif;max-width:520px;margin:auto;padding:20px;color:#111;">
+          <p>Hi ${creator.name},</p>
+          <p>Your audience discount code <strong>${creator.couponCode}</strong> is active again.</p>
+        </div>
+      `,
+      text: `Hi ${creator.name}, your coupon ${creator.couponCode} is active again.`,
+    }).catch(() => {});
+  }
+
+  return {
+    _id: creator._id,
+    couponCode: creator.couponCode,
+    couponRequestStatus: 'none',
+    couponRequestReason: '',
+    couponStatus: buildCouponStatus(creator, coupon.toObject()),
   };
 }
 
@@ -783,6 +968,8 @@ module.exports = {
   updateBankDetails,
   requestPayout,
   listCreatorsAdmin,
+  requestCouponRenewal,
+  fulfillCouponRequestAdmin,
   updateCreatorSettingsAdmin,
   updateCreatorStatusAdmin,
   listPayoutsAdmin,

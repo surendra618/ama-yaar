@@ -41,7 +41,7 @@ import {
   submitProductReview,
   clearProductDetails,
 } from "../productDetailsSlice";
-import { addToCart, openDrawer, closeDrawer, getAvailableStock } from "../../cart/cartSlice";
+import { addToCart, openDrawer, closeDrawer, getAvailableStock, removeCoupon } from "../../cart/cartSlice";
 import { toggleWishlist } from "../../wishlist/wishlistSlice";
 import ProductCard from "../../../components/ProductCard";
 import Loader from "../../../components/Loader";
@@ -52,7 +52,14 @@ import api from "../../../lib/axios";
 import { uploadMediaList } from "../../../lib/uploadMedia";
 import UploadProgress from "../../../components/UploadProgress";
 import { getMediaUrl } from "../../../utils/mediaUrl";
-import { CREATOR_PROMO_EVENT, promoSavings, readCreatorPromo } from "../../creators/creatorPromo";
+import {
+  CREATOR_PROMO_EVENT,
+  isCreatorPromoCode,
+  promoLabel,
+  promoSavings,
+  readCreatorPromo,
+  setCreatorPromoActive,
+} from "../../creators/creatorPromo";
 
 const PLACEHOLDER_GALLERY = [
   "https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?w=800&q=80",
@@ -99,7 +106,8 @@ export default function ProductDetailsPage() {
   );
   const { isAuthenticated, user } = useSelector((state) => state.auth);
   const { items: wishlistItems } = useSelector((state) => state.wishlist);
-  const { itemCount } = useSelector((state) => state.cart);
+  const { itemCount, coupon: cartCoupon } = useSelector((state) => state.cart);
+  const cartCouponCode = cartCoupon?.code;
 
   const [selectedImage, setSelectedImage] = useState(0);
   const [selectedSize, setSelectedSize] = useState("S");
@@ -377,7 +385,10 @@ export default function ProductDetailsPage() {
     product?.mrp && Number(product.mrp) > activePrice
       ? Math.round(((Number(product.mrp) - activePrice) / Number(product.mrp)) * 100)
       : Number(product?.discount || 0);
-  const creatorDeal = promoSavings(activePrice, creatorPromo);
+  const creatorOffer = promoSavings(activePrice, creatorPromo);
+  const creatorDeal = creatorPromo?.active
+    ? creatorOffer
+    : { ...creatorOffer, applies: false, save: 0, pay: activePrice };
   const shownPrice = creatorDeal.applies ? creatorDeal.pay : activePrice;
   const colorSpecificImages =
     activeColorObj && Array.isArray(activeColorObj.images) && activeColorObj.images.length > 0
@@ -836,18 +847,52 @@ export default function ProductDetailsPage() {
             </div>
 
             {creatorPromo && (
-              <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5">
-                <p className="text-[11px] font-black uppercase tracking-wider text-emerald-700">
-                  Promo code applied
-                </p>
-                <p className="mt-0.5 text-sm font-bold text-neutral-900">
-                  {creatorPromo.couponCode}
-                  {creatorDeal.applies
-                    ? ` · You save ₹${creatorDeal.save.toLocaleString("en-IN")}`
-                    : creatorDeal.minOrder
-                      ? ` · Unlocks on orders of ₹${Number(creatorDeal.minOrder).toLocaleString("en-IN")}+`
-                      : ""}
-                </p>
+              <div
+                className={`mt-3 flex items-center justify-between gap-3 rounded-xl border px-3 py-2.5 ${
+                  creatorPromo.active
+                    ? "border-emerald-200 bg-emerald-50"
+                    : "border-neutral-200 bg-neutral-50"
+                }`}
+              >
+                <div className="min-w-0">
+                  <p
+                    className={`text-[11px] font-black uppercase tracking-wider ${
+                      creatorPromo.active ? "text-emerald-700" : "text-neutral-500"
+                    }`}
+                  >
+                    Creator promo code
+                  </p>
+                  <p className="mt-0.5 text-sm font-bold text-neutral-900">
+                    {creatorPromo.active
+                      ? creatorDeal.applies
+                        ? `Applied · You save ₹${creatorDeal.save.toLocaleString("en-IN")}`
+                        : creatorOffer.minOrder
+                          ? `Applied · Unlocks on orders of ₹${Number(creatorOffer.minOrder).toLocaleString("en-IN")}+`
+                          : "Applied"
+                      : creatorOffer.applies
+                        ? `${promoLabel(creatorPromo)} · tap Apply to use it`
+                        : creatorOffer.minOrder
+                          ? `Unlocks on orders of ₹${Number(creatorOffer.minOrder).toLocaleString("en-IN")}+`
+                          : promoLabel(creatorPromo)}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nextActive = !creatorPromo.active;
+                    setCreatorPromoActive(nextActive);
+                    if (!nextActive && isCreatorPromoCode(cartCouponCode)) {
+                      dispatch(removeCoupon());
+                    }
+                  }}
+                  className={`shrink-0 rounded-lg px-3 py-2 text-[11px] font-black uppercase tracking-wider ${
+                    creatorPromo.active
+                      ? "text-rose-600 hover:underline"
+                      : "bg-black text-white hover:bg-neutral-800"
+                  }`}
+                >
+                  {creatorPromo.active ? "Remove" : "Apply"}
+                </button>
               </div>
             )}
 

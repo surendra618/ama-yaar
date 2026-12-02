@@ -1,4 +1,5 @@
 const Coupon = require('./coupon.model');
+const { Creator } = require('../creator/creator.model');
 const ApiError = require('../../utils/ApiError');
 
 async function list(query = {}) {
@@ -17,6 +18,15 @@ async function list(query = {}) {
   }
 
   return Coupon.find(filter).sort({ createdAt: -1 });
+}
+
+async function listPublicActive() {
+  const items = await list({ activeOnly: 'true' });
+  const codes = items.map((coupon) => coupon.code).filter(Boolean);
+  if (!codes.length) return items;
+  const creators = await Creator.find({ couponCode: { $in: codes } }).select('couponCode').lean();
+  const hidden = new Set(creators.map((creator) => creator.couponCode));
+  return items.filter((coupon) => !hidden.has(coupon.code));
 }
 
 async function getById(id) {
@@ -86,4 +96,4 @@ async function remove(id) {
   return doc;
 }
 
-module.exports = { list, getById, validateCoupon, create, update, remove };
+module.exports = { list, listPublicActive, getById, validateCoupon, create, update, remove };

@@ -1,24 +1,31 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { applyCoupon } from './cartSlice';
-import { readCreatorPromo } from '../creators/creatorPromo';
+import { CREATOR_PROMO_EVENT, readCreatorPromo } from '../creators/creatorPromo';
 
 export function useApplyCreatorPromo() {
   const dispatch = useDispatch();
   const { isAuthenticated } = useSelector((state) => state.auth || {});
   const { items = [], coupon } = useSelector((state) => state.cart || {});
-  const tried = useRef(false);
+  const [promoVersion, setPromoVersion] = useState(0);
+  const tried = useRef('');
 
   useEffect(() => {
-    if (!isAuthenticated || tried.current) return;
-    if (coupon?.code) {
-      tried.current = true;
+    const bump = () => setPromoVersion((n) => n + 1);
+    window.addEventListener(CREATOR_PROMO_EVENT, bump);
+    return () => window.removeEventListener(CREATOR_PROMO_EVENT, bump);
+  }, []);
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const stored = readCreatorPromo();
+    if (!stored?.active || !stored.couponCode) {
+      tried.current = '';
       return;
     }
-    if (!items.length) return;
-    const stored = readCreatorPromo();
-    if (!stored?.couponCode) return;
-    tried.current = true;
+    if (coupon?.code || !items.length) return;
+    if (tried.current === stored.couponCode) return;
+    tried.current = stored.couponCode;
     dispatch(applyCoupon({ code: stored.couponCode, silent: true }));
-  }, [isAuthenticated, items.length, coupon?.code, dispatch]);
+  }, [isAuthenticated, items.length, coupon?.code, dispatch, promoVersion]);
 }

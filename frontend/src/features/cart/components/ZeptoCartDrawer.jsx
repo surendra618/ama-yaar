@@ -31,6 +31,7 @@ import { fetchAddresses } from '../../account/accountSlice';
 import AuthPopupModal from '../../../components/AuthPopupModal';
 import { getMediaUrl, getFallbackForName } from '../../../utils/mediaUrl';
 import api from '../../../lib/axios';
+import { isCreatorPromoCode, setCreatorPromoActive } from '../../creators/creatorPromo';
 
 export default function ZeptoCartDrawer() {
   const dispatch = useDispatch();
@@ -416,7 +417,7 @@ export default function ZeptoCartDrawer() {
                       <Check className="h-4 w-4 text-emerald-600" />
                       <div>
                         <span className="text-xs font-black uppercase text-emerald-900 tracking-wider">
-                          {coupon.code} Applied
+                          {isCreatorPromoCode(coupon.code) ? 'Creator promo code' : coupon.code} Applied
                         </span>
                         <p className="text-[10px] text-emerald-700 font-medium">
                           You saved ₹{summary.couponDiscount} on this order!
@@ -424,7 +425,10 @@ export default function ZeptoCartDrawer() {
                       </div>
                     </div>
                     <button
-                      onClick={() => dispatch(removeCoupon())}
+                      onClick={() => {
+                        if (isCreatorPromoCode(coupon.code)) setCreatorPromoActive(false);
+                        dispatch(removeCoupon());
+                      }}
                       className="text-xs font-black uppercase text-rose-600 hover:underline"
                     >
                       Remove

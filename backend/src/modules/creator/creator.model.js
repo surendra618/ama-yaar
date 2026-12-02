@@ -45,6 +45,9 @@ const creatorSchema = new mongoose.Schema(
     // Commission rules
     commissionRate: { type: Number, default: 10 }, // percentage, e.g. 10%
     customerDiscountRate: { type: Number, default: 5 }, // discount given to their buyers, e.g. 5%
+    couponRequestStatus: { type: String, enum: ['none', 'pending'], default: 'none' },
+    couponRequestReason: { type: String, default: '' },
+    couponRequestedAt: { type: Date },
 
     // Financial & Wallet
     wallet: {

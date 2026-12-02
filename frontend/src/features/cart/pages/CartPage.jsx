@@ -25,7 +25,7 @@ import { fetchActiveCoupons } from '../../coupons/couponsSlice';
 import Loader from '../../../components/Loader';
 import AuthPopupModal from '../../../components/AuthPopupModal';
 import { getMediaUrl, getFallbackForName } from '../../../utils/mediaUrl';
-import { useApplyCreatorPromo } from '../useApplyCreatorPromo';
+import { isCreatorPromoCode, setCreatorPromoActive } from '../../creators/creatorPromo';
 
 export default function CartPage() {
   const navigate = useNavigate();
@@ -38,7 +38,6 @@ export default function CartPage() {
   const { isAuthenticated } = useSelector((state) => state.auth || {});
 
   const [couponInput, setCouponInput] = useState('');
-  useApplyCreatorPromo();
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [stockNotice, setStockNotice] = useState(null);
 
@@ -318,12 +317,17 @@ export default function CartPage() {
                   <div className="flex items-center gap-2">
                     <Check className="h-4 w-4 text-emerald-600" />
                     <div>
-                      <span className="text-xs font-black text-emerald-900 uppercase tracking-wide">{coupon.code}</span>
+                      <span className="text-xs font-black text-emerald-900 uppercase tracking-wide">
+                        {isCreatorPromoCode(coupon.code) ? 'Creator promo code' : coupon.code}
+                      </span>
                       <p className="text-[10px] text-emerald-700 font-medium">Coupon applied successfully</p>
                     </div>
                   </div>
                   <button
-                    onClick={() => dispatch(removeCoupon())}
+                    onClick={() => {
+                      if (isCreatorPromoCode(coupon.code)) setCreatorPromoActive(false);
+                      dispatch(removeCoupon());
+                    }}
                     className="text-xs font-black text-rose-600 uppercase hover:underline"
                   >
                     Remove

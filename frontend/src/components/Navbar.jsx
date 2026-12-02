@@ -411,12 +411,15 @@ export default function Navbar() {
 
   useEffect(() => {
     if (!isAuthenticated && !sessionStorage.getItem("auth_popup_shown")) {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("ref") || params.get("creator")) return undefined;
       const timer = setTimeout(() => {
         setAuthModalOpen(true);
         sessionStorage.setItem("auth_popup_shown", "true");
       }, 800);
       return () => clearTimeout(timer);
     }
+    return undefined;
   }, [isAuthenticated]);
 
   const userMenuRef = useRef(null);

@@ -8,7 +8,7 @@ const list = asyncHandler(async (req, res) => {
 });
 
 const getActiveCoupons = asyncHandler(async (req, res) => {
-  const items = await service.list({ activeOnly: 'true' });
+  const items = await service.listPublicActive();
   res.status(200).json(new ApiResponse(200, items, 'Active coupons retrieved'));
 });
 

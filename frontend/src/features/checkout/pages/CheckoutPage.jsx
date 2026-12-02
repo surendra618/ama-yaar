@@ -33,7 +33,7 @@ import {
   setDefaultAddress,
 } from '../../account/accountSlice';
 import { fetchCart, resetCart, clearCart, closeDrawer, applyCoupon, removeCoupon } from '../../cart/cartSlice';
-import { useApplyCreatorPromo } from '../../cart/useApplyCreatorPromo';
+import { isCreatorPromoCode, setCreatorPromoActive } from '../../creators/creatorPromo';
 import { createOrder } from '../../orders/ordersSlice';
 import Loader from '../../../components/Loader';
 import AuthPopupModal from '../../../components/AuthPopupModal';
@@ -58,7 +58,6 @@ export default function CheckoutPage() {
   const [couponCodeInput, setCouponCodeInput] = useState('');
   const [activeCoupons, setActiveCoupons] = useState([]);
   const selectedAddr = addresses.find((a) => a._id === selectedAddressId) || addresses[0];
-  useApplyCreatorPromo();
 
   useEffect(() => {
     api
@@ -1005,7 +1004,7 @@ export default function CheckoutPage() {
                     <Check className="h-3.5 w-3.5 text-emerald-600" />
                     <div>
                       <span className="text-xs font-black uppercase text-emerald-900 tracking-wider">
-                        {coupon.code} Applied
+                        {isCreatorPromoCode(coupon.code) ? 'Creator promo code' : coupon.code} Applied
                       </span>
                       <p className="text-[10px] text-emerald-700 font-medium">
                         You saved ₹{summary.couponDiscount} on this order!
@@ -1013,7 +1012,10 @@ export default function CheckoutPage() {
                     </div>
                   </div>
                   <button
-                    onClick={() => dispatch(removeCoupon())}
+                    onClick={() => {
+                      if (isCreatorPromoCode(coupon.code)) setCreatorPromoActive(false);
+                      dispatch(removeCoupon());
+                    }}
                     className="text-[11px] font-black uppercase text-rose-600 hover:underline cursor-pointer"
                   >
                     Remove

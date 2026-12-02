@@ -20,6 +20,21 @@ export function saveCreatorPromo(promo) {
   }
 }
 
+export function setCreatorPromoActive(active) {
+  const stored = readCreatorPromo();
+  if (!stored?.couponCode) return null;
+  const next = { ...stored, active: Boolean(active) };
+  saveCreatorPromo(next);
+  return next;
+}
+
+export function isCreatorPromoCode(code) {
+  if (!code) return false;
+  const stored = readCreatorPromo();
+  if (!stored?.couponCode) return false;
+  return String(stored.couponCode).toUpperCase() === String(code).trim().toUpperCase();
+}
+
 export function promoSavings(price, promo) {
   const amount = Math.max(0, Number(price) || 0);
   if (!promo || amount <= 0) {

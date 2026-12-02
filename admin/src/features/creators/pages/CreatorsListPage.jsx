@@ -39,6 +39,8 @@ export default function CreatorsListPage() {
   const [statusUpdating, setStatusUpdating] = useState(false);
   const [settingsSaving, setSettingsSaving] = useState(false);
   const [settingsSaved, setSettingsSaved] = useState(false);
+  const [couponReissuing, setCouponReissuing] = useState(false);
+  const [pendingCouponRequests, setPendingCouponRequests] = useState(0);
   const [actionError, setActionError] = useState('');
 
   // Featured Products panel (inside creator modal)
@@ -107,6 +109,7 @@ export default function CreatorsListPage() {
         params: { status: statusFilter, search, page, limit: 15 },
       });
       setCreators(res.data?.data?.creators || []);
+      setPendingCouponRequests(res.data?.data?.pendingCouponRequests || 0);
       setPagination(res.data?.data?.pagination || { page: 1, limit: 15, total: 0, pages: 1 });
     } catch (err) {
       console.error('Failed to load creators:', err.message);
@@ -178,6 +181,28 @@ export default function CreatorsListPage() {
     }
   };
 
+  const handleReissueCoupon = async () => {
+    if (!selectedCreator) return;
+    try {
+      setCouponReissuing(true);
+      setActionError('');
+      const res = await api.post(`/creators/admin/${selectedCreator._id}/reissue-coupon`);
+      const saved = res.data?.data || {};
+      setSelectedCreator((prev) => ({
+        ...prev,
+        couponCode: saved.couponCode || prev.couponCode,
+        couponRequestStatus: 'none',
+        couponRequestReason: '',
+        couponStatus: saved.couponStatus || { state: 'active', label: 'active', requestStatus: 'none' },
+      }));
+      fetchCreators();
+    } catch (err) {
+      setActionError(err.response?.data?.message || 'Failed to reissue coupon.');
+    } finally {
+      setCouponReissuing(false);
+    }
+  };
+
   const handleUpdateStatus = async (id, newStatus, reason = '') => {
     try {
       setStatusUpdating(true);
@@ -227,6 +252,15 @@ export default function CreatorsListPage() {
           <p className="text-xs text-slate-500 mt-0.5">
             Manage creator applications, commission rules, attributed conversions, and bank payouts.
           </p>
+          {pendingCouponRequests > 0 && (
+            <button
+              type="button"
+              onClick={() => { setTab('creators'); setStatusFilter('coupon_requested'); setPage(1); }}
+              className="mt-2 inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-800"
+            >
+              {pendingCouponRequests} coupon request{pendingCouponRequests === 1 ? '' : 's'} waiting
+            </button>
+          )}
         </div>
 
         {/* Tab Toggle */}
@@ -256,7 +290,7 @@ export default function CreatorsListPage() {
           {/* Filter Bar */}
           <div className="flex flex-col sm:flex-row gap-3 justify-between">
             <div className="flex items-center gap-2">
-              {['all', 'submitted', 'approved', 'rejected', 'suspended'].map((st) => (
+              {[['all', 'all'], ['submitted', 'submitted'], ['approved', 'approved'], ['rejected', 'rejected'], ['suspended', 'suspended'], ['coupon_requested', 'coupon requests']].map(([st, label]) => (
                 <button
                   key={st}
                   onClick={() => { setStatusFilter(st); setPage(1); }}
@@ -266,7 +300,7 @@ export default function CreatorsListPage() {
                       : 'bg-slate-50 text-slate-600 hover:bg-slate-100 border border-slate-200/60'
                   }`}
                 >
-                  {st}
+                  {label}
                 </button>
               ))}
             </div>
@@ -344,6 +378,11 @@ export default function CreatorsListPage() {
                         }`}>
                           {c.status}
                         </span>
+                        {c.couponRequestStatus === 'pending' && (
+                          <span className="mt-1 block w-fit px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-amber-50 text-amber-700 border border-amber-200">
+                            Coupon pending
+                          </span>
+                        )}
                       </td>
                       <td className="py-3 px-3 text-right">
                         <button
@@ -490,9 +529,36 @@ export default function CreatorsListPage() {
               </div>
               <div>
                 <span className="text-[10px] font-bold uppercase text-slate-400 block">Discount Coupon</span>
-                <span className="font-mono font-bold text-amber-600">{selectedCreator.couponCode}</span>
+                <span className="font-mono font-bold text-amber-600">{selectedCreator.couponCode || 'Not set'}</span>
+                <span className="block text-[10px] font-bold uppercase text-slate-400 mt-1">
+                  {selectedCreator.couponStatus?.label || 'unknown'}
+                </span>
               </div>
             </div>
+
+            {(selectedCreator.couponRequestStatus === 'pending' || (selectedCreator.couponStatus && selectedCreator.couponStatus.state !== 'active')) && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 space-y-2">
+                <p className="text-xs font-bold text-amber-900">
+                  Coupon is {selectedCreator.couponStatus?.label || selectedCreator.couponRequestReason || 'unavailable'}
+                  {selectedCreator.couponRequestStatus === 'pending' ? ' · Request pending' : ''}
+                </p>
+                <p className="text-[11px] text-amber-800">
+                  {selectedCreator.couponRequestStatus === 'pending'
+                    ? `${selectedCreator.name} asked for a new coupon${selectedCreator.couponRequestedAt ? ` on ${new Date(selectedCreator.couponRequestedAt).toLocaleString()}` : ''}.`
+                    : 'This code cannot be used at checkout until it is reissued.'}
+                </p>
+                {selectedCreator.status === 'approved' && (
+                  <button
+                    type="button"
+                    disabled={couponReissuing}
+                    onClick={handleReissueCoupon}
+                    className="rounded-lg bg-slate-900 hover:bg-black text-white px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider disabled:opacity-50"
+                  >
+                    {couponReissuing ? 'Reissuing...' : 'Reissue coupon'}
+                  </button>
+                )}
+              </div>
+            )}
 
             {selectedCreator.bio && (
               <div className="rounded-xl bg-slate-50 p-3 text-xs text-slate-600 border border-slate-100">

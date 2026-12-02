@@ -33,6 +33,8 @@ export default function CreatorDashboardPage() {
   const [errorMsg, setErrorMsg] = useState('');
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
+  const [couponRequesting, setCouponRequesting] = useState(false);
+  const [couponRequestError, setCouponRequestError] = useState('');
 
   // Payout Request State
   const [payoutModalOpen, setPayoutModalOpen] = useState(false);
@@ -136,6 +138,26 @@ export default function CreatorDashboardPage() {
     } else {
       setCopiedCode(true);
       setTimeout(() => setCopiedCode(false), 2500);
+    }
+  };
+
+  const couponStatus = data?.couponStatus || { state: 'active', requestStatus: 'none' };
+  const couponNeedsRequest = creator?.status === 'approved' && couponStatus.state && couponStatus.state !== 'active';
+  const couponRequestPending = couponStatus.requestStatus === 'pending';
+
+  const handleRequestCoupon = async () => {
+    try {
+      setCouponRequesting(true);
+      setCouponRequestError('');
+      const res = await api.post('/creators/coupon-request');
+      setData((prev) => ({
+        ...prev,
+        couponStatus: res.data?.data?.couponStatus || prev?.couponStatus,
+      }));
+    } catch (err) {
+      setCouponRequestError(err.response?.data?.message || 'Failed to request a coupon.');
+    } finally {
+      setCouponRequesting(false);
     }
   };
 
@@ -388,18 +410,48 @@ export default function CreatorDashboardPage() {
               <span className="text-[10px] font-black uppercase tracking-widest text-neutral-400">
                 Audience Discount Code ({creator?.customerDiscountRate || 5}% Off for Buyers)
               </span>
-              <div className="mt-2 flex items-center justify-between rounded-xl bg-black border border-neutral-800 px-3.5 py-2.5">
-                <span className="text-xs font-mono font-black text-amber-400 tracking-wider">
-                  {creator?.couponCode || 'GENERATING'}
-                </span>
-                <button
-                  onClick={() => copyToClipboard(creator?.couponCode, 'code')}
-                  className="inline-flex items-center gap-1 text-[11px] font-black uppercase text-white bg-neutral-800 hover:bg-neutral-700 px-2.5 py-1.5 rounded-lg transition shrink-0"
-                >
-                  {copiedCode ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
-                  {copiedCode ? 'Copied' : 'Copy Code'}
-                </button>
-              </div>
+              {couponNeedsRequest ? (
+                <div className="mt-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-3">
+                  <p className="text-xs font-bold text-amber-300">
+                    Your coupon is {couponStatus.label || couponStatus.state}.
+                  </p>
+                  {couponRequestPending ? (
+                    <p className="text-[11px] text-neutral-300 mt-1">
+                      Request pending. Admin has been emailed and will reissue your code.
+                    </p>
+                  ) : (
+                    <>
+                      <p className="text-[11px] text-neutral-400 mt-1">
+                        Ask admin for a new coupon. They will see it as pending and get an email.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={handleRequestCoupon}
+                        disabled={couponRequesting}
+                        className="mt-3 inline-flex items-center rounded-lg bg-white text-black px-3 py-1.5 text-[11px] font-black uppercase tracking-wider disabled:opacity-50"
+                      >
+                        {couponRequesting ? 'Requesting...' : 'Request coupon'}
+                      </button>
+                    </>
+                  )}
+                  {couponRequestError && (
+                    <p className="text-[11px] text-rose-400 mt-2">{couponRequestError}</p>
+                  )}
+                </div>
+              ) : (
+                <div className="mt-2 flex items-center justify-between rounded-xl bg-black border border-neutral-800 px-3.5 py-2.5">
+                  <span className="text-xs font-mono font-black text-amber-400 tracking-wider">
+                    {creator?.couponCode || 'GENERATING'}
+                  </span>
+                  <button
+                    onClick={() => copyToClipboard(creator?.couponCode, 'code')}
+                    className="inline-flex items-center gap-1 text-[11px] font-black uppercase text-white bg-neutral-800 hover:bg-neutral-700 px-2.5 py-1.5 rounded-lg transition shrink-0"
+                  >
+                    {copiedCode ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+                    {copiedCode ? 'Copied' : 'Copy Code'}
+                  </button>
+                </div>
+              )}
             </div>
             <p className="text-[10px] text-neutral-500 mt-3 font-medium">
               Customers receive a discount at checkout and you earn a {creator?.commissionRate || 10}% commission.

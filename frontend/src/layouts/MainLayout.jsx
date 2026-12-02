@@ -10,7 +10,8 @@ import 'aos/dist/aos.css';
 import ZeptoCartDrawer from '../features/cart/components/ZeptoCartDrawer';
 import ZeptoFloatingCartBar from '../features/cart/components/ZeptoFloatingCartBar';
 import api from '../lib/axios';
-import { saveCreatorPromo } from '../features/creators/creatorPromo';
+import { readCreatorPromo, saveCreatorPromo } from '../features/creators/creatorPromo';
+import { useApplyCreatorPromo } from '../features/cart/useApplyCreatorPromo';
 
 const creatorLandingRequests = new Map();
 
@@ -35,6 +36,8 @@ function loadCreatorLanding({ ref, pathname, href, referrer }) {
     const data = trackRes?.data?.data;
     if (!data?.couponCode) return null;
 
+    const previous = readCreatorPromo();
+    const sameOffer = previous?.couponCode === data.couponCode && previous?.targetSlug === slug;
     const promo = {
       creatorCode: data.creatorCode || ref,
       creatorName: data.creatorName || '',
@@ -44,6 +47,7 @@ function loadCreatorLanding({ ref, pathname, href, referrer }) {
       discountRate: Number(data.discountRate) || 0,
       minOrderValue: Number(data.minOrderValue) || 0,
       targetSlug: slug,
+      active: sameOffer ? Boolean(previous.active) : false,
     };
     saveCreatorPromo(promo);
 
@@ -68,6 +72,7 @@ export default function MainLayout() {
   const location = useLocation();
   const navigate = useNavigate();
   const [promoOffer, setPromoOffer] = useState(null);
+  useApplyCreatorPromo();
 
   // Track creator referral link query parameter (?ref=...) and celebrate the promo.
   useEffect(() => {
