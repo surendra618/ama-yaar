@@ -34,6 +34,18 @@ import {
 import AdminLogo from './AdminLogo';
 import { logout } from '../features/auth/authSlice';
 
+const text = {
+  section: 'px-3 text-[11px] font-medium uppercase tracking-wide text-slate-400',
+  link: 'text-[13px] font-medium leading-5',
+  badge: 'px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide rounded-md',
+  search:
+    'w-full bg-slate-50 border border-slate-200 pl-8 pr-3 py-1.5 text-[13px] font-normal text-slate-700 placeholder:font-normal placeholder-slate-400 focus:outline-none focus:border-slate-400 rounded-lg',
+  name: 'text-[13px] font-medium text-slate-800 truncate',
+  meta: 'text-[11px] font-normal text-slate-500 truncate',
+  action: 'text-[12px] font-medium',
+  mark: 'text-[10px] font-medium uppercase tracking-wide',
+};
+
 const NAV_GROUPS = [
   {
     title: 'MAIN',
@@ -122,7 +134,7 @@ export default function Sidebar() {
       {/* 1. Brand Header */}
       <div className="flex h-20 items-center justify-between border-b border-slate-100 px-5 py-3">
         <AdminLogo size="md" />
-        <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-widest bg-slate-100 text-slate-700 px-2 py-0.5 rounded-sm border border-slate-200">
+        <span className={`inline-flex items-center gap-1 ${text.mark} bg-slate-100 text-slate-600 px-2 py-0.5 rounded-sm border border-slate-200`}>
           <ShieldCheck className="h-3 w-3 text-indigo-600" /> PRO
         </span>
       </div>
@@ -136,7 +148,7 @@ export default function Sidebar() {
             value={navSearch}
             onChange={(e) => setNavSearch(e.target.value)}
             placeholder="Quick search menu..."
-            className="w-full bg-slate-50 border border-slate-200 pl-8 pr-3 py-1.5 text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-slate-400 rounded-lg font-medium"
+            className={text.search}
           />
         </div>
       </div>
@@ -145,7 +157,7 @@ export default function Sidebar() {
       <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-5 scrollbar-thin">
         {filteredGroups.map((group) => (
           <div key={group.title} className="space-y-1">
-            <h4 className="px-3 text-[10px] font-black uppercase tracking-widest text-slate-400">
+            <h4 className={text.section}>
               {group.title}
             </h4>
             <div className="space-y-0.5">
@@ -155,7 +167,7 @@ export default function Sidebar() {
                   to={to}
                   end={end}
                   className={({ isActive }) =>
-                    `group flex items-center justify-between rounded-xl px-3 py-2 text-xs font-bold transition-all duration-200 ${
+                    `group flex items-center justify-between rounded-xl px-3 py-2 ${text.link} transition-colors duration-200 ${
                       isActive
                         ? 'bg-slate-900 text-white shadow-xs border-l-4 border-[#facc15]'
                         : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
@@ -176,7 +188,7 @@ export default function Sidebar() {
                       <div className="flex items-center gap-1.5 shrink-0">
                         {badge && (
                           <span
-                            className={`px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider rounded-md border border-slate-200 ${
+                            className={`${text.badge} border border-slate-200 ${
                               isActive ? 'bg-[#facc15] text-black border-transparent' : badgeColor || 'bg-slate-100 text-slate-700'
                             }`}
                           >
@@ -199,14 +211,14 @@ export default function Sidebar() {
         {/* User Card */}
         <div className="flex items-center justify-between p-2 rounded-xl bg-white border border-slate-200/80 shadow-2xs">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="h-8 w-8 rounded-lg bg-slate-900 text-[#facc15] flex items-center justify-center font-black text-xs shrink-0 border border-slate-800">
+            <div className={`h-8 w-8 rounded-lg bg-slate-900 text-[#facc15] flex items-center justify-center ${text.mark} shrink-0 border border-slate-800`}>
               AY
             </div>
             <div className="min-w-0">
-              <p className="text-xs font-bold text-slate-900 truncate">
+              <p className={text.name}>
                 {user?.name || 'AMA YAAR Admin'}
               </p>
-              <p className="text-[10px] font-medium text-slate-500 truncate">
+              <p className={text.meta}>
                 {user?.email || 'admin@amayaar.in'}
               </p>
             </div>
@@ -219,7 +231,7 @@ export default function Sidebar() {
             href="http://localhost:5173"
             target="_blank"
             rel="noreferrer"
-            className="flex items-center justify-center gap-1.5 rounded-lg bg-indigo-50 border border-indigo-100 py-2 px-2 text-[11px] font-bold text-indigo-700 hover:bg-indigo-100 transition"
+            className={`flex items-center justify-center gap-1.5 rounded-lg bg-indigo-50 border border-indigo-100 py-2 px-2 ${text.action} text-indigo-700 hover:bg-indigo-100 transition`}
             title="Open Customer Store"
           >
             <Store className="h-3.5 w-3.5 text-indigo-600" />
@@ -229,7 +241,7 @@ export default function Sidebar() {
 
           <button
             onClick={handleLogout}
-            className="flex items-center justify-center gap-1.5 rounded-lg bg-rose-50 border border-rose-100 py-2 px-2 text-[11px] font-bold text-rose-600 hover:bg-rose-100 transition"
+            className={`flex items-center justify-center gap-1.5 rounded-lg bg-rose-50 border border-rose-100 py-2 px-2 ${text.action} text-rose-600 hover:bg-rose-100 transition`}
             title="Logout from Admin"
           >
             <LogOut className="h-3.5 w-3.5 text-rose-600" />

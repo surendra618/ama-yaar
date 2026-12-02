@@ -34,6 +34,36 @@ import api from '../../../lib/axios';
 import getMediaUrl from '../../../utils/mediaUrl';
 import SizeChartPreviewModal from '../components/SizeChartPreviewModal';
 
+async function compressImageFile(file) {
+  if (!file.type.startsWith('image/') || file.type === 'image/gif') return file;
+  try {
+    const bitmap = await createImageBitmap(file);
+    const maxEdge = 1600;
+    const scale = Math.min(1, maxEdge / Math.max(bitmap.width, bitmap.height));
+    const width = Math.max(1, Math.round(bitmap.width * scale));
+    const height = Math.max(1, Math.round(bitmap.height * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(bitmap, 0, 0, width, height);
+    bitmap.close?.();
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.82));
+    if (!blob) return file;
+    const name = (file.name || 'photo').replace(/\.\w+$/, '') + '.jpg';
+    return new File([blob], name, { type: 'image/jpeg' });
+  } catch {
+    return file;
+  }
+}
+
+function uploadFailureMessage(err, fallback = 'Failed to upload image. Please try again.') {
+  if (!err.response) {
+    return 'Could not reach the server. Large photos can drop the connection before the upload finishes.';
+  }
+  return err.response?.data?.message || fallback;
+}
+
 const emptyForm = {
   name: '',
   brand: 'AMAYAAR',
@@ -196,29 +226,28 @@ export default function ProductFormPage() {
     const files = Array.from(e.target.files || []);
     if (!files.length) return;
 
+    e.target.value = '';
     setUploading(true);
     setUploadError('');
 
+    const uploadedUrls = [];
     try {
-      const uploadedUrls = [];
-      for (const file of files) {
-        if (!file.type.startsWith('image/')) continue;
+      for (const original of files) {
+        if (!original.type.startsWith('image/')) continue;
+        const file = await compressImageFile(original);
         const formData = new FormData();
         formData.append('image', file);
-        const res = await api.post('/uploads/single', formData, {
-          headers: { 'Content-Type': 'multipart/form-data' },
-        });
+        const res = await api.post('/uploads/single', formData);
         if (res.data?.data?.url) {
           uploadedUrls.push(res.data.data.url);
         }
       }
-
+    } catch (err) {
+      setUploadError(uploadFailureMessage(err));
+    } finally {
       if (uploadedUrls.length) {
         setForm((f) => ({ ...f, images: [...f.images, ...uploadedUrls] }));
       }
-    } catch (err) {
-      setUploadError(err.response?.data?.message || 'Failed to upload image. Please try again.');
-    } finally {
       setUploading(false);
     }
   };
@@ -333,16 +362,15 @@ export default function ProductFormPage() {
     setUploading(true);
     setUploadError('');
     try {
+      const prepared = await compressImageFile(file);
       const formData = new FormData();
-      formData.append('image', file);
-      const res = await api.post('/uploads/single', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-      });
+      formData.append('image', prepared);
+      const res = await api.post('/uploads/single', formData);
       if (res.data?.data?.url) {
         setForm((f) => ({ ...f, sizeChartImage: res.data.data.url, sizeChartType: 'image' }));
       }
     } catch (err) {
-      setUploadError(err.response?.data?.message || 'Failed to upload size chart image.');
+      setUploadError(uploadFailureMessage(err, 'Failed to upload size chart image.'));
     } finally {
       setUploading(false);
     }
@@ -386,6 +414,10 @@ export default function ProductFormPage() {
 
     if (!currentImages.length) {
       setUploadError('Please upload at least one product image.');
+      return;
+    }
+    if (currentImages.some((url) => String(url).startsWith('data:'))) {
+      setUploadError('One image was not stored. Remove it and upload it again before saving.');
       return;
     }
 

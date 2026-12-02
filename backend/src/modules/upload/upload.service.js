@@ -15,13 +15,22 @@ async function uploadMediaFile(file) {
 
   const isVideo = file.mimetype.startsWith('video/');
 
-  // Try Cloudinary if configured
+  // Send the original bytes. A base64 data URI is about a third larger and
+  // keeps the request open long enough for several phone photos to time out.
   if (env.cloudinary.cloudName && env.cloudinary.apiKey && env.cloudinary.apiSecret) {
     try {
-      const base64 = `data:${file.mimetype};base64,${file.buffer.toString('base64')}`;
-      const result = await cloudinary.uploader.upload(base64, {
-        folder: 'ama-yaar',
-        resource_type: isVideo ? 'video' : 'image',
+      const result = await new Promise((resolve, reject) => {
+        const stream = cloudinary.uploader.upload_stream(
+          {
+            folder: 'ama-yaar',
+            resource_type: isVideo ? 'video' : 'image',
+          },
+          (err, uploaded) => {
+            if (err) reject(err);
+            else resolve(uploaded);
+          }
+        );
+        stream.end(file.buffer);
       });
       return {
         url: result.secure_url,
@@ -55,14 +64,7 @@ async function uploadMediaFile(file) {
       filename,
     };
   } catch (fsWriteErr) {
-    // In serverless environments (e.g., Vercel) where disk is read-only,
-    // return an inline base64 data URI so the uploaded media renders reliably.
-    const mime = file.mimetype || (isVideo ? 'video/mp4' : 'image/jpeg');
-    const dataUrl = `data:${mime};base64,${file.buffer.toString('base64')}`;
-    return {
-      url: dataUrl,
-      filename: file.originalname || (isVideo ? 'video.mp4' : 'image.jpg'),
-    };
+    throw new ApiError(500, 'Could not store the uploaded file. Try a smaller image.');
   }
 }
 
