@@ -44,6 +44,7 @@ export default function NotificationSettingsPage() {
     notifyNewReturn: true,
     notifyNewContact: true,
     notifyLowStock: true,
+    lowStockThreshold: 10,
     notifyAdminEmails: '',
     customerWelcomeEmail: true,
     customerOrderConfirmationEmail: true,
@@ -103,6 +104,9 @@ export default function NotificationSettingsPage() {
           notifyNewReturn: data.notifyNewReturn ?? true,
           notifyNewContact: data.notifyNewContact ?? true,
           notifyLowStock: data.notifyLowStock ?? true,
+          lowStockThreshold: Number.isFinite(Number(data.lowStockThreshold))
+            ? Number(data.lowStockThreshold)
+            : 10,
           customerWelcomeEmail: data.customerWelcomeEmail ?? true,
           customerOrderConfirmationEmail: data.customerOrderConfirmationEmail ?? true,
           customerOrderStatusEmail: data.customerOrderStatusEmail ?? true,
@@ -138,6 +142,8 @@ export default function NotificationSettingsPage() {
         .map((e) => e.trim().toLowerCase())
         .filter((e) => e.includes('@'));
 
+      const threshold = Math.max(0, Math.floor(Number(settings.lowStockThreshold)));
+
       await api.put('/settings/delivery', {
         notifyNewUser: settings.notifyNewUser,
         notifyNewOrder: settings.notifyNewOrder,
@@ -145,6 +151,7 @@ export default function NotificationSettingsPage() {
         notifyNewReturn: settings.notifyNewReturn,
         notifyNewContact: settings.notifyNewContact,
         notifyLowStock: settings.notifyLowStock,
+        lowStockThreshold: Number.isFinite(threshold) ? threshold : 10,
         customerWelcomeEmail: settings.customerWelcomeEmail,
         customerOrderConfirmationEmail: settings.customerOrderConfirmationEmail,
         customerOrderStatusEmail: settings.customerOrderStatusEmail,
@@ -247,7 +254,7 @@ export default function NotificationSettingsPage() {
     {
       key: 'notifyLowStock',
       title: 'Low Inventory Alert',
-      desc: 'Alert admins when any product size inventory drops below safety stock threshold.',
+      desc: `Email and in-app alert when a product or size drops to ${settings.lowStockThreshold || 0} units or below. Sent once, when stock crosses that line.`,
       icon: AlertTriangle,
       color: 'bg-purple-100 text-purple-700 border-purple-200',
     },
@@ -397,6 +404,39 @@ export default function NotificationSettingsPage() {
               <p className="text-[11px] font-medium text-slate-400 mt-1.5 flex items-center gap-1">
                 <Info className="h-3 w-3" /> Separate multiple email addresses with commas.
               </p>
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-amber-200 bg-amber-50/40 p-5 sm:p-6 shadow-xs space-y-4">
+            <div className="flex items-start gap-3.5">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700 border border-amber-200">
+                <AlertTriangle className="h-5 w-5" />
+              </div>
+              <div className="flex-1">
+                <h3 className="text-sm sm:text-base font-extrabold text-slate-900">
+                  Low Stock Threshold
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
+                  Products at or below this quantity show as low stock on the dashboard and the products list. With Low Inventory Alert on, admins get an email and an in-app notification the moment stock crosses this number.
+                </p>
+              </div>
+            </div>
+
+            <div className="max-w-xs">
+              <label className="text-[11px] font-black uppercase tracking-wider text-slate-700 block mb-1.5">
+                Alert when stock is at or below
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  min="0"
+                  step="1"
+                  value={settings.lowStockThreshold}
+                  onChange={(e) => setSettings({ ...settings, lowStockThreshold: e.target.value })}
+                  className="w-28 rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-bold focus:border-indigo-600 focus:outline-none focus:ring-2 focus:ring-indigo-600/20 bg-white"
+                />
+                <span className="text-xs font-bold text-slate-500">units</span>
+              </div>
             </div>
           </div>
 

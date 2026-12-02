@@ -56,7 +56,7 @@ async function createAdminInAppNotification({ type, title, message }) {
  * Dispatch an admin notification if the corresponding toggle in settings is enabled.
  *
  * @param {Object} options
- * @param {'newUser' | 'newOrder' | 'orderCancelled' | 'newReturn' | 'newContact'} options.event
+ * @param {'newUser' | 'newOrder' | 'orderCancelled' | 'newReturn' | 'newContact' | 'lowStock'} options.event
  * @param {string} options.subject
  * @param {string} options.html
  * @param {string} [options.text]
@@ -72,6 +72,7 @@ async function notifyAdmins({ event, subject, html, text }) {
       orderCancelled: settings?.notifyOrderCancelled !== false,
       newReturn: settings?.notifyNewReturn !== false,
       newContact: settings?.notifyNewContact !== false,
+      lowStock: settings?.notifyLowStock !== false,
     };
 
     const isEnabled = toggleMap[event];

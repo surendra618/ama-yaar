@@ -16,7 +16,7 @@ import {
   Link as LinkIcon,
 } from 'lucide-react';
 import { fetchEditorialLooks, createEditorialLook, updateEditorialLook, deleteEditorialLook } from '../editorialLooksSlice';
-import api from '../../../lib/axios';
+import { uploadMedia } from '../../../lib/uploadMedia';
 import { fileDropProps } from '../../../lib/fileDrop';
 import resolveMediaUrl from '../../../utils/mediaUrl';
 
@@ -36,6 +36,7 @@ export default function EditorialLooksListPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingLookId, setEditingLookId] = useState(null);
   const [uploadingMedia, setUploadingMedia] = useState(false);
+  const [uploadPercent, setUploadPercent] = useState(0);
 
   const [formData, setFormData] = useState({
     title: '',
@@ -123,16 +124,12 @@ export default function EditorialLooksListPage() {
     }
 
     setUploadingMedia(true);
+    setUploadPercent(0);
     try {
       let uploadedImage = formData.image;
 
       if (imageFile) {
-        const body = new FormData();
-        body.append('image', imageFile);
-        const { data } = await api.post('/upload/single', body, {
-          headers: { 'Content-Type': 'multipart/form-data' },
-        });
-        uploadedImage = data.data.url;
+        uploadedImage = await uploadMedia(imageFile, { path: '/upload/single', onProgress: setUploadPercent });
       }
 
       if (!uploadedImage) {
@@ -493,7 +490,8 @@ export default function EditorialLooksListPage() {
                   disabled={uploadingMedia || saving}
                   className="inline-flex items-center gap-2 rounded-md bg-slate-900 px-5 py-2 text-xs font-bold text-white shadow-xs hover:bg-slate-800 transition disabled:opacity-50"
                 >
-                  {(uploadingMedia || saving) && <Loader2 className="h-4 w-4 animate-spin" />}
+                  {uploadingMedia && <span className="tabular-nums">{uploadPercent}%</span>}
+                  {!uploadingMedia && saving && <Loader2 className="h-4 w-4 animate-spin" />}
                   <span>{editingLookId ? 'Save Changes' : 'Create Look'}</span>
                 </button>
               </div>

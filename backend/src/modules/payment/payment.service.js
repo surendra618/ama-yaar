@@ -3,9 +3,9 @@ const crypto = require('crypto');
 const Payment = require('./payment.model');
 const Order = require('../order/order.model');
 const Cart = require('../cart/cart.model');
-const Product = require('../product/product.model');
 const Notification = require('../notification/notification.model');
 const { notifyAdmins } = require('../notification/adminNotifier');
+const { decrementAndNotify } = require('../product/lowStock');
 const { newOrderTemplate } = require('../../utils/emailTemplates');
 const { attributeOrderCommission } = require('../creator/creator.service');
 const ApiError = require('../../utils/ApiError');
@@ -174,11 +174,13 @@ async function verifyPayment({ razorpay_order_id, razorpay_payment_id, razorpay_
         ).catch(() => { });
       }
 
-      // Deduct inventory
+      // Deduct inventory and alert admins if a product crosses the low-stock threshold
       for (const item of (order.items || [])) {
         if (item.product) {
-          await Product.findByIdAndUpdate(item.product, {
-            $inc: { stock: -item.quantity },
+          await decrementAndNotify({
+            productId: item.product,
+            quantity: item.quantity,
+            variantSize: item.variant?.size,
           }).catch(() => { });
         }
       }

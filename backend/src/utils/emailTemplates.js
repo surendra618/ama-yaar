@@ -461,10 +461,59 @@ function testEmailTemplate({ toEmail, senderEmail }) {
   });
 }
 
+/**
+ * Generate Template for Low / Out of Stock Alert
+ */
+function lowStockTemplate({ productName, variantSize, stock, threshold, viewUrl = '#' }) {
+  const qty = Number(stock);
+  const isOut = qty <= 0;
+  const sizeLabel = variantSize ? `Size ${variantSize}` : 'All sizes';
+  const contentHtml = `
+    <p style="color: #475569; font-size: 14px; line-height: 1.6; margin: 0 0 16px;">
+      Inventory for <strong>${productName}</strong> has reached the low-stock threshold set in admin settings.
+    </p>
+
+    <div class="info-box">
+      <table role="presentation" width="100%" cellpadding="6" cellspacing="0" style="font-size:14px;">
+        <tr style="border-bottom: 1px solid #edf2f7;">
+          <td style="color:#64748b;font-weight:600;padding:8px 0;">Product</td>
+          <td align="right" style="color:#0f172a;font-weight:800;padding:8px 0;">${productName}</td>
+        </tr>
+        <tr style="border-bottom: 1px solid #edf2f7;">
+          <td style="color:#64748b;font-weight:600;padding:8px 0;">Variant</td>
+          <td align="right" style="color:#0f172a;font-weight:700;padding:8px 0;">${sizeLabel}</td>
+        </tr>
+        <tr style="border-bottom: 1px solid #edf2f7;">
+          <td style="color:#64748b;font-weight:600;padding:8px 0;">Remaining</td>
+          <td align="right" style="color:${isOut ? '#e11d48' : '#d97706'};font-weight:900;font-size:16px;padding:8px 0;">${Math.max(0, qty)} units</td>
+        </tr>
+        <tr>
+          <td style="color:#64748b;font-weight:600;padding:8px 0;">Alert threshold</td>
+          <td align="right" style="color:#0f172a;font-weight:700;padding:8px 0;">${threshold} units or below</td>
+        </tr>
+      </table>
+    </div>
+  `;
+
+  return getBaseTemplate({
+    previewText: isOut ? `${productName} is out of stock` : `${productName} is low on stock`,
+    title: isOut ? 'A product is out of stock' : 'A product is low on stock',
+    badge: isOut ? 'OUT OF STOCK' : 'LOW STOCK',
+    badgeColor: isOut ? '#e11d48' : '#d97706',
+    contentHtml,
+    actionBtn: {
+      label: 'Restock in Admin',
+      url: viewUrl,
+      color: isOut ? '#e11d48' : '#d97706',
+    },
+  });
+}
+
 module.exports = {
   getBaseTemplate,
   newUserTemplate,
   newOrderTemplate,
+  lowStockTemplate,
   emailOtpTemplate,
   customerWelcomeTemplate,
   customerOrderConfirmationTemplate,

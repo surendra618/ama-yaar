@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { fetchReels, createReel, deleteReel, updateReel } from '../reelsSlice';
 import api from '../../../lib/axios';
+import { uploadMedia } from '../../../lib/uploadMedia';
 import { fileDropProps } from '../../../lib/fileDrop';
 import getMediaUrl from '../../../utils/mediaUrl';
 import {
@@ -53,6 +54,7 @@ export default function ReelsListPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingReelId, setEditingReelId] = useState(null);
   const [uploadingMedia, setUploadingMedia] = useState(false);
+  const [uploadPercent, setUploadPercent] = useState(0);
   const [productsList, setProductsList] = useState([]);
   const [searchQuery1, setSearchQuery1] = useState('');
   const [searchQuery2, setSearchQuery2] = useState('');
@@ -210,38 +212,38 @@ export default function ReelsListPage() {
 
     try {
       setUploadingMedia(true);
+      setUploadPercent(0);
       let uploadedPoster = formData.poster;
       let uploadedAltPoster = formData.altPoster;
       let uploadedVideo = formData.video;
+      const queued = [posterFile, altPosterFile, videoFile].filter(Boolean);
+      const totalBytes = queued.reduce((sum, file) => sum + (file.size || 1), 0) || 1;
+      let sentBytes = 0;
+      const track = (file) => (percent) => {
+        const loaded = sentBytes + ((file.size || 1) * percent) / 100;
+        setUploadPercent(Math.min(99, Math.round((loaded / totalBytes) * 100)));
+      };
 
       // Upload Poster Image if file selected
       if (posterFile) {
-        const body = new FormData();
-        body.append('image', posterFile);
-        const { data } = await api.post('/upload/single', body, {
-          headers: { 'Content-Type': 'multipart/form-data' },
-        });
-        uploadedPoster = data.data.url;
+        uploadedPoster = await uploadMedia(posterFile, { path: '/upload/single', onProgress: track(posterFile) });
+        sentBytes += posterFile.size || 1;
       }
 
       // Upload Secondary Poster Image if file selected
       if (altPosterFile) {
-        const body = new FormData();
-        body.append('image', altPosterFile);
-        const { data } = await api.post('/upload/single', body, {
-          headers: { 'Content-Type': 'multipart/form-data' },
-        });
-        uploadedAltPoster = data.data.url;
+        uploadedAltPoster = await uploadMedia(altPosterFile, { path: '/upload/single', onProgress: track(altPosterFile) });
+        sentBytes += altPosterFile.size || 1;
       }
 
       // Upload Video file if file selected
       if (videoFile) {
-        const body = new FormData();
-        body.append('file', videoFile);
-        const { data } = await api.post('/upload/single', body, {
-          headers: { 'Content-Type': 'multipart/form-data' },
+        uploadedVideo = await uploadMedia(videoFile, {
+          fieldName: 'file',
+          path: '/upload/single',
+          onProgress: track(videoFile),
         });
-        uploadedVideo = data.data.url;
+        setUploadPercent(100);
       }
 
       if (!uploadedPoster) {
@@ -1172,8 +1174,12 @@ export default function ReelsListPage() {
                 >
                   {uploadingMedia || saving ? (
                     <>
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      <span>Uploading & Publishing…</span>
+                      {uploadingMedia ? (
+                        <span className="tabular-nums">{uploadPercent}%</span>
+                      ) : (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      )}
+                      <span>{uploadingMedia ? 'Uploading' : 'Publishing'}</span>
                     </>
                   ) : (
                     <>

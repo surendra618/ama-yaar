@@ -16,7 +16,8 @@ import {
   Sliders,
 } from 'lucide-react';
 import { fetchBannerById, createBanner, updateBanner, clearCurrentBanner } from '../bannersSlice';
-import api from '../../../lib/axios';
+import { uploadMedia } from '../../../lib/uploadMedia';
+import UploadProgress from '../../../components/UploadProgress';
 import { fileDropProps, isImageFile } from '../../../lib/fileDrop';
 import getMediaUrl from '../../../utils/mediaUrl';
 
@@ -43,6 +44,7 @@ export default function BannerFormPage() {
 
   const [form, setForm] = useState(emptyForm);
   const [uploadingField, setUploadingField] = useState(null); // 'image' | 'mobileImage' | null
+  const [uploadPercent, setUploadPercent] = useState(0);
   const [uploadError, setUploadError] = useState('');
   const [previewMode, setPreviewMode] = useState('desktop'); // 'desktop' | 'mobile'
 
@@ -87,17 +89,11 @@ export default function BannerFormPage() {
     }
 
     setUploadingField(targetField);
+    setUploadPercent(0);
     setUploadError('');
 
     try {
-      const formData = new FormData();
-      formData.append('image', file);
-
-      const res = await api.post('/uploads/single', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-      });
-
-      const uploadedUrl = res.data?.data?.url;
+      const uploadedUrl = await uploadMedia(file, { onProgress: setUploadPercent });
       if (uploadedUrl) {
         setForm((f) => ({ ...f, [targetField]: uploadedUrl }));
       }
@@ -105,6 +101,7 @@ export default function BannerFormPage() {
       setUploadError(err.response?.data?.message || 'Failed to upload image. Try again.');
     } finally {
       setUploadingField(null);
+      setUploadPercent(0);
     }
   };
 
@@ -293,10 +290,7 @@ export default function BannerFormPage() {
                 className="hidden"
               />
               {uploadingField === 'image' ? (
-                <div className="flex items-center gap-2 py-1">
-                  <div className="h-4 w-4 animate-spin rounded-full border-2 border-black border-t-transparent" />
-                  <span className="text-xs font-bold text-black">Uploading desktop image...</span>
-                </div>
+                <UploadProgress percent={uploadPercent} label="Uploading desktop image" />
               ) : (
                 <div className="flex items-center gap-3">
                   <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-slate-100 text-black">
@@ -376,10 +370,7 @@ export default function BannerFormPage() {
                 className="hidden"
               />
               {uploadingField === 'mobileImage' ? (
-                <div className="flex items-center gap-2 py-1">
-                  <div className="h-4 w-4 animate-spin rounded-full border-2 border-black border-t-transparent" />
-                  <span className="text-xs font-bold text-black">Uploading mobile image...</span>
-                </div>
+                <UploadProgress percent={uploadPercent} label="Uploading mobile image" />
               ) : (
                 <div className="flex items-center gap-3">
                   <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-slate-100 text-black">

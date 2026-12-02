@@ -17,7 +17,7 @@ import {
   User,
 } from 'lucide-react';
 import { fetchBlogs, createBlog, deleteBlog, updateBlog } from '../blogsSlice';
-import api from '../../../lib/axios';
+import { uploadMedia } from '../../../lib/uploadMedia';
 import getMediaUrl from '../../../utils/mediaUrl';
 
 const CATEGORY_OPTIONS = [
@@ -34,6 +34,7 @@ export default function BlogsListPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingBlogId, setEditingBlogId] = useState(null);
   const [uploadingImage, setUploadingImage] = useState(false);
+  const [uploadPercent, setUploadPercent] = useState(0);
 
   const [formData, setFormData] = useState({
     title: '',
@@ -115,15 +116,11 @@ export default function BlogsListPage() {
 
     try {
       setUploadingImage(true);
+      setUploadPercent(0);
       let uploadedImage = formData.image;
 
       if (imageFile) {
-        const body = new FormData();
-        body.append('image', imageFile);
-        const { data } = await api.post('/upload/single', body, {
-          headers: { 'Content-Type': 'multipart/form-data' },
-        });
-        uploadedImage = data.data.url;
+        uploadedImage = await uploadMedia(imageFile, { path: '/upload/single', onProgress: setUploadPercent });
       }
 
       if (!uploadedImage) {
@@ -523,7 +520,7 @@ export default function BlogsListPage() {
                   disabled={uploadingImage}
                   className="inline-flex items-center gap-2 bg-slate-900 px-5 py-2 text-xs font-bold text-white hover:bg-slate-800 transition disabled:opacity-50"
                 >
-                  {uploadingImage && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  {uploadingImage && <span className="tabular-nums">{uploadPercent}%</span>}
                   <span>{editingBlogId ? 'Update Article' : 'Publish Story'}</span>
                 </button>
               </div>

@@ -68,6 +68,8 @@ const settingSchema = new mongoose.Schema(
     notifyNewReturn: { type: Boolean, default: true },
     notifyNewContact: { type: Boolean, default: true },
     notifyLowStock: { type: Boolean, default: true },
+    // Units at or below this count are low stock (dashboard, product filter, and alerts).
+    lowStockThreshold: { type: Number, default: 10, min: 0 },
     notifyAdminEmails: { type: [String], default: [] },
 
     // 6. Customer Automated Email Preferences

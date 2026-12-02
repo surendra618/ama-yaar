@@ -12,6 +12,7 @@ const ApiError = require('../../utils/ApiError');
 const settingService = require('../setting/setting.service');
 const shiprocketService = require('../shiprocket/shiprocket.service');
 const { notifyAdmins } = require('../notification/adminNotifier');
+const { decrementAndNotify } = require('../product/lowStock');
 const { sendEmail } = require('../../config/mailer');
 const Setting = require('../setting/setting.model');
 const {
@@ -293,18 +294,11 @@ async function createOrder(userId, payload) {
   if (!isOnlinePayment) {
     for (const item of orderItems) {
       if (item.product) {
-        // Decrement overall product stock
-        await Product.findByIdAndUpdate(item.product, {
-          $inc: { stock: -item.quantity },
+        await decrementAndNotify({
+          productId: item.product,
+          quantity: item.quantity,
+          variantSize: item.variant?.size,
         }).catch(() => {});
-
-        // If item has a specific size variant, also decrement that variant's stock
-        if (item.variant?.size) {
-          await Product.updateOne(
-            { _id: item.product, 'variants.size': item.variant.size },
-            { $inc: { 'variants.$.stock': -item.quantity } }
-          ).catch(() => {});
-        }
       }
     }
   }

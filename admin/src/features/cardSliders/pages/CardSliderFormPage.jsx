@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { fetchCardSliderById, createCardSlider, updateCardSlider, clearCurrentCardSlider, clearCardSliderError, fetchCardSliders } from '../cardSlidersSlice';
 import api from '../../../lib/axios';
+import { uploadMedia } from '../../../lib/uploadMedia';
 import getMediaUrl from '../../../utils/mediaUrl';
 
 const emptyForm = {
@@ -39,6 +40,7 @@ export default function CardSliderFormPage() {
   const [categories, setCategories] = useState([]);
   const [selectedCategorySlug, setSelectedCategorySlug] = useState('');
   const [uploading, setUploading] = useState(false);
+  const [uploadPercent, setUploadPercent] = useState(0);
   const [uploadError, setUploadError] = useState('');
   const [previewStaggered, setPreviewStaggered] = useState(false);
 
@@ -110,17 +112,11 @@ export default function CardSliderFormPage() {
     }
 
     setUploading(true);
+    setUploadPercent(0);
     setUploadError('');
 
     try {
-      const formData = new FormData();
-      formData.append('image', file);
-
-      const res = await api.post('/uploads/single', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-      });
-
-      const uploadedUrl = res.data?.data?.url || res.data?.url;
+      const uploadedUrl = await uploadMedia(file, { onProgress: setUploadPercent });
       if (uploadedUrl) {
         setForm((f) => ({ ...f, image: uploadedUrl }));
       }
@@ -128,6 +124,7 @@ export default function CardSliderFormPage() {
       setUploadError(err.response?.data?.message || 'Failed to upload image. Try again.');
     } finally {
       setUploading(false);
+      setUploadPercent(0);
     }
   };
 
@@ -355,7 +352,7 @@ export default function CardSliderFormPage() {
                 <div>
                   <label className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg bg-black px-4 py-2 text-xs font-bold text-white transition hover:bg-slate-800 active:scale-95 shadow-xs">
                     <Upload className="h-3.5 w-3.5" />
-                    {uploading ? 'Uploading...' : 'Upload Image File'}
+                    {uploading ? `${uploadPercent}%` : 'Upload Image File'}
                     <input
                       type="file"
                       accept="image/*"

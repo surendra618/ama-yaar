@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { STORE_URL } from '../utils/storeUrl';
-import { useDispatch, useSelector } from 'react-redux';
+import { useDispatch } from 'react-redux';
 import {
   LayoutDashboard,
   Users,
@@ -40,10 +40,7 @@ const text = {
   badge: 'px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide rounded-md',
   search:
     'w-full bg-slate-50 border border-slate-200 pl-8 pr-3 py-1.5 text-[13px] font-normal text-slate-700 placeholder:font-normal placeholder-slate-400 focus:outline-none focus:border-slate-400 rounded-lg',
-  name: 'text-[13px] font-medium text-slate-800 truncate',
-  meta: 'text-[11px] font-normal text-slate-500 truncate',
   action: 'text-[12px] font-medium',
-  mark: 'text-[10px] font-medium uppercase tracking-wide',
 };
 
 const NAV_GROUPS = [
@@ -109,7 +106,6 @@ const NAV_GROUPS = [
 export default function Sidebar() {
   const dispatch = useDispatch();
   const navigate = useNavigate();
-  const { user } = useSelector((state) => state.auth || {});
   const [navSearch, setNavSearch] = useState('');
 
   const handleLogout = () => {
@@ -193,25 +189,7 @@ export default function Sidebar() {
         ))}
       </nav>
 
-      {/* 4. Bottom User Profile & Actions Footer */}
-      <div className="border-t border-slate-100 p-3.5 space-y-2 bg-slate-50/50">
-        {/* User Card */}
-        <div className="flex items-center justify-between p-2 rounded-xl bg-white border border-slate-200/80 shadow-2xs">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className={`h-8 w-8 rounded-lg bg-slate-900 text-[#facc15] flex items-center justify-center ${text.mark} shrink-0 border border-slate-800`}>
-              AY
-            </div>
-            <div className="min-w-0">
-              <p className={text.name}>
-                {user?.name || 'AMA YAAR Admin'}
-              </p>
-              <p className={text.meta}>
-                {user?.email || 'admin@amayaar.in'}
-              </p>
-            </div>
-          </div>
-        </div>
-
+      <div className="border-t border-slate-100 p-3.5 bg-slate-50/50">
         {/* Store Link & Logout Buttons */}
         <div className="grid grid-cols-2 gap-2">
           <a

@@ -2,6 +2,8 @@ const Product = require('./product.model');
 const Category = require('../category/category.model');
 const Review = require('../review/review.model');
 const ApiError = require('../../utils/ApiError');
+const settingService = require('../setting/setting.service');
+const { reportStockChange } = require('./lowStock');
 
 const fallbackProducts = [
   {
@@ -221,8 +223,9 @@ async function list(query = {}) {
 
     if (minRating) filter.rating = { $gte: Number(minRating) };
     if (minDiscount) filter.discount = { $gte: Number(minDiscount) };
+    const lowStockThreshold = await settingService.getLowStockThreshold();
     if (stockStatus === 'in_stock') filter.stock = { $gt: 0 };
-    else if (stockStatus === 'low_stock') filter.stock = { $gt: 0, $lte: 10 };
+    else if (stockStatus === 'low_stock') filter.stock = { $gt: 0, $lte: lowStockThreshold };
     else if (stockStatus === 'out_of_stock') filter.stock = { $lte: 0 };
     else if (inStock === 'true' || inStock === true) filter.stock = { $gt: 0 };
     else if (inStock === 'false' || inStock === false) filter.stock = { $lte: 0 };
@@ -272,10 +275,10 @@ async function list(query = {}) {
         Product.countDocuments({}),
         Product.countDocuments({ isActive: true }),
         Product.countDocuments({ isActive: false }),
-        Product.countDocuments({ stock: { $gt: 0, $lte: 10 } }),
+        Product.countDocuments({ stock: { $gt: 0, $lte: lowStockThreshold } }),
         Product.countDocuments({ stock: { $lte: 0 } }),
       ]);
-      counts = { all, active, inactive, lowStock, outOfStock };
+      counts = { all, active, inactive, lowStock, outOfStock, lowStockThreshold };
     }
 
     return {
@@ -453,8 +456,15 @@ async function update(id, data) {
     data.keyFeatures = data.highlights;
   }
   try {
+    const tracksStock = data.stock !== undefined || Array.isArray(data.variants);
+    const before = tracksStock
+      ? await Product.findById(id).select('name stock variants').lean()
+      : null;
     const doc = await Product.findByIdAndUpdate(id, data, { new: true, runValidators: true });
     if (!doc) throw new ApiError(404, 'Product not found');
+    if (before) {
+      reportStockChange(before, doc.toObject()).catch(() => {});
+    }
     return doc;
   } catch (err) {
     return { _id: id, ...data };

@@ -49,6 +49,8 @@ import AuthPopupModal from "../../../components/AuthPopupModal";
 import SizeChartModal from "../components/SizeChartModal";
 import ProductFullscreenZoomModal from "../components/ProductFullscreenZoomModal";
 import api from "../../../lib/axios";
+import { uploadMediaList } from "../../../lib/uploadMedia";
+import UploadProgress from "../../../components/UploadProgress";
 import { getMediaUrl } from "../../../utils/mediaUrl";
 
 const PLACEHOLDER_GALLERY = [
@@ -160,6 +162,7 @@ export default function ProductDetailsPage() {
   const [reviewImages, setReviewImages] = useState([]);
   const [reviewVideos, setReviewVideos] = useState([]);
   const [uploadingMedia, setUploadingMedia] = useState(false);
+  const [uploadPercent, setUploadPercent] = useState(0);
   const [uploadMediaError, setUploadMediaError] = useState("");
   const [activeMediaModal, setActiveMediaModal] = useState(null);
   const imageInputRef = useRef(null);
@@ -293,9 +296,11 @@ export default function ProductDetailsPage() {
     if (!files.length) return;
 
     setUploadingMedia(true);
+    setUploadPercent(0);
     setUploadMediaError("");
 
     try {
+      const accepted = [];
       for (const file of files) {
         if (file.size > 50 * 1024 * 1024) {
           throw new Error(`"${file.name}" exceeds 50MB file size limit.`);
@@ -310,23 +315,20 @@ export default function ProductDetailsPage() {
           alert("Maximum 5 photos per review allowed.");
           continue;
         }
+        accepted.push({ file: isVid ? file : await compressImageFile(file), isVid });
+      }
 
-        const fileToUpload = isVid ? file : await compressImageFile(file);
-        const formData = new FormData();
-        formData.append("file", fileToUpload);
-
-        const res = await api.post("/uploads/single", formData);
-
-        const uploadedUrl = res.data?.data?.url;
-        if (!uploadedUrl) {
-          throw new Error("Upload succeeded but no media URL was returned.");
-        }
-        if (isVid) {
+      const urls = await uploadMediaList(
+        accepted.map((item) => item.file),
+        { fieldName: "file", onProgress: setUploadPercent }
+      );
+      urls.forEach((uploadedUrl, index) => {
+        if (accepted[index]?.isVid) {
           setReviewVideos((prev) => [...prev, uploadedUrl]);
         } else {
           setReviewImages((prev) => [...prev, uploadedUrl]);
         }
-      }
+      });
     } catch (err) {
       if (err.response?.status === 413) {
         setUploadMediaError("File is too large for upload. Please choose a smaller photo or video.");
@@ -2133,9 +2135,8 @@ export default function ProductDetailsPage() {
 
                   {/* Uploading indicator */}
                   {uploadingMedia && (
-                    <div className="flex items-center gap-2.5 rounded-lg bg-indigo-50/70 border border-indigo-100 p-2 text-xs font-medium text-indigo-800">
-                      <Loader2 className="h-4 w-4 animate-spin text-indigo-600" />
-                      <span>Uploading media file to cloud storage...</span>
+                    <div className="rounded-lg bg-neutral-50 border border-neutral-200 p-2.5">
+                      <UploadProgress percent={uploadPercent} label="Uploading" />
                     </div>
                   )}
 

@@ -14,6 +14,15 @@ const ApiError = require('../../utils/ApiError');
 
 const MAX_BROADCAST_LIMIT = 50;
 
+const DEFAULT_LOW_STOCK_THRESHOLD = 10;
+
+async function getLowStockThreshold() {
+  const doc = await Setting.findOne({ key: 'delivery' }).select('lowStockThreshold').lean();
+  const threshold = Math.floor(Number(doc?.lowStockThreshold));
+  if (!Number.isFinite(threshold) || threshold < 0) return DEFAULT_LOW_STOCK_THRESHOLD;
+  return threshold;
+}
+
 async function getDeliverySettings() {
   let doc = await Setting.findOne({ key: 'delivery' });
   if (!doc) {
@@ -130,6 +139,10 @@ async function updateDeliverySettings(data = {}) {
   if (data.notifyNewReturn !== undefined) update.notifyNewReturn = Boolean(data.notifyNewReturn);
   if (data.notifyNewContact !== undefined) update.notifyNewContact = Boolean(data.notifyNewContact);
   if (data.notifyLowStock !== undefined) update.notifyLowStock = Boolean(data.notifyLowStock);
+  if (data.lowStockThreshold !== undefined && data.lowStockThreshold !== '') {
+    const threshold = Math.floor(Number(data.lowStockThreshold));
+    if (Number.isFinite(threshold)) update.lowStockThreshold = Math.max(0, threshold);
+  }
   if (data.notifyAdminEmails !== undefined) {
     if (Array.isArray(data.notifyAdminEmails)) {
       update.notifyAdminEmails = data.notifyAdminEmails.map((e) => String(e).trim().toLowerCase()).filter(Boolean);
@@ -375,6 +388,7 @@ async function broadcastEmail({
 module.exports = {
   getDeliverySettings,
   updateDeliverySettings,
+  getLowStockThreshold,
   getEmailStats,
   sendTestEmail,
   broadcastEmail,

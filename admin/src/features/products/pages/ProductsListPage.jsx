@@ -316,7 +316,11 @@ export default function ProductsListPage() {
               { key: 'all', label: 'All', count: counts?.all },
               { key: 'active', label: 'Active', count: counts?.active },
               { key: 'inactive', label: 'Inactive', count: counts?.inactive },
-              { key: 'low_stock', label: 'Low Stock', count: counts?.lowStock },
+              {
+                key: 'low_stock',
+                label: counts?.lowStockThreshold != null ? `Low Stock ≤ ${counts.lowStockThreshold}` : 'Low Stock',
+                count: counts?.lowStock,
+              },
               { key: 'out_of_stock', label: 'Out of Stock', count: counts?.outOfStock },
             ].map((tab) => {
               const active = statusFilter === tab.key;

@@ -5,8 +5,10 @@ const ReturnRequest = require('../returnRequest/returnRequest.model');
 const Category = require('../category/category.model');
 const Coupon = require('../coupon/coupon.model');
 const Banner = require('../banner/banner.model');
+const settingService = require('../setting/setting.service');
 
 async function getDashboardStats() {
+  const lowStockThreshold = await settingService.getLowStockThreshold();
   const [
     totalUsers,
     totalProducts,
@@ -44,8 +46,9 @@ async function getDashboardStats() {
       .sort({ rating: -1, numReviews: -1 })
       .limit(5)
       .select('name slug price images rating numReviews stock'),
-    Product.find({ stock: { $lte: 5 } })
-      .limit(5)
+    Product.find({ stock: { $lte: lowStockThreshold } })
+      .sort({ stock: 1, name: 1 })
+      .limit(8)
       .select('name stock price'),
     Order.aggregate([
       {
@@ -130,6 +133,7 @@ async function getDashboardStats() {
     recentOrders,
     topProducts,
     lowStockProducts,
+    lowStockThreshold,
     paymentMethodAgg,
   };
 }

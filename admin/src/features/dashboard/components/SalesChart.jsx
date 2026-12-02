@@ -48,7 +48,7 @@ export default function SalesChart({ data = [] }) {
   const areaD = `${pathD} L ${points[points.length - 1]?.x || svgWidth} ${svgHeight - paddingY} L ${paddingX} ${svgHeight - paddingY} Z`;
 
   return (
-    <div className="rounded-md bg-white p-5 shadow-sm">
+    <div className="rounded-md bg-white p-3.5 shadow-sm">
       {/* Header Controls */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
         <div>
@@ -103,7 +103,7 @@ export default function SalesChart({ data = [] }) {
       </div>
 
       {/* Interactive Chart Canvas */}
-      <div className="relative mt-6 h-56 w-full">
+      <div className="relative mt-3 h-40 w-full">
         {chartType === 'area' ? (
           /* Smooth SVG Area Chart */
           <div className="relative h-full w-full">

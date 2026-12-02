@@ -14,6 +14,7 @@ import {
   Filter,
   CheckCircle2,
   AlertCircle,
+  AlertTriangle,
 } from 'lucide-react';
 import api from '../../../lib/axios';
 import ConfirmDialog from '../../../components/ConfirmDialog';
@@ -146,6 +147,20 @@ export default function ActivityNotificationsPage() {
         badge: 'bg-emerald-50 text-emerald-700',
         link: '/orders',
         label: 'New Order',
+      };
+    }
+
+    if (
+      typeLower.includes('lowstock') ||
+      titleLower.includes('low stock') ||
+      titleLower.includes('out of stock')
+    ) {
+      return {
+        icon: AlertTriangle,
+        bg: 'bg-amber-100 text-amber-700 border-amber-200',
+        badge: 'bg-amber-50 text-amber-700',
+        link: '/products',
+        label: 'Low Stock',
       };
     }
 

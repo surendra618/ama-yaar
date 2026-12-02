@@ -9,7 +9,8 @@ import {
   updateCategory,
   clearCurrentCategory,
 } from '../categoriesSlice';
-import api from '../../../lib/axios';
+import { uploadMedia } from '../../../lib/uploadMedia';
+import UploadProgress from '../../../components/UploadProgress';
 import { fileDropProps, isImageFile } from '../../../lib/fileDrop';
 import getMediaUrl from '../../../utils/mediaUrl';
 import toast from '../../../utils/toast';
@@ -24,6 +25,7 @@ export default function CategoryFormPage() {
   const { items, current, saving } = useSelector((state) => state.categories);
   const [form, setForm] = useState(emptyForm);
   const [uploadingImage, setUploadingImage] = useState(false);
+  const [uploadPercent, setUploadPercent] = useState(0);
 
   useEffect(() => {
     dispatch(fetchCategories());
@@ -63,16 +65,10 @@ export default function CategoryFormPage() {
     }
 
     setUploadingImage(true);
+    setUploadPercent(0);
 
     try {
-      const formData = new FormData();
-      formData.append('image', file);
-
-      const res = await api.post('/uploads/single', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-      });
-
-      const uploadedUrl = res.data?.data?.url;
+      const uploadedUrl = await uploadMedia(file, { onProgress: setUploadPercent });
       if (uploadedUrl) {
         setForm((f) => ({ ...f, [fieldName]: uploadedUrl }));
         toast.success('Image uploaded successfully!');
@@ -81,6 +77,7 @@ export default function CategoryFormPage() {
       toast.error(err.response?.data?.message || 'Failed to upload image. Please try again.');
     } finally {
       setUploadingImage(false);
+      setUploadPercent(0);
     }
   };
 
@@ -209,10 +206,7 @@ export default function CategoryFormPage() {
               >
                 <input type="file" accept="image/*" onChange={(e) => handleFileUpload(e, 'image')} className="hidden" />
                 {uploadingImage ? (
-                  <div className="flex items-center gap-2 py-1">
-                    <div className="h-4 w-4 animate-spin rounded-full border-2 border-black border-t-transparent" />
-                    <span className="text-xs font-bold text-black">Uploading image...</span>
-                  </div>
+                  <UploadProgress percent={uploadPercent} label="Uploading image" />
                 ) : (
                   <div className="flex items-center gap-3">
                     <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-slate-100 text-black">

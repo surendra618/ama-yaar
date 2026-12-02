@@ -18,6 +18,8 @@ const dashboardSlice = createSlice({
     chartData: [],
     recentOrders: [],
     topProducts: [],
+    lowStockProducts: [],
+    lowStockThreshold: 10,
     status: 'idle', // idle | loading | succeeded | failed
     error: null,
   },
@@ -35,6 +37,8 @@ const dashboardSlice = createSlice({
         state.chartData = action.payload.chartData;
         state.recentOrders = action.payload.recentOrders;
         state.topProducts = action.payload.topProducts;
+        state.lowStockProducts = action.payload.lowStockProducts || [];
+        state.lowStockThreshold = action.payload.lowStockThreshold ?? 10;
       })
       .addCase(fetchDashboardStats.rejected, (state, action) => {
         state.status = 'failed';
