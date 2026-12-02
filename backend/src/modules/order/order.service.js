@@ -17,6 +17,7 @@ const { decrementAndNotify } = require('../product/lowStock');
 const { sendEmail } = require('../../config/mailer');
 const Setting = require('../setting/setting.model');
 const { withOverdue, overdueQuery } = require('./overdue');
+const ReturnRequest = require('../returnRequest/returnRequest.model');
 const {
   newOrderTemplate,
   customerOrderConfirmationTemplate,
@@ -316,6 +317,11 @@ async function createOrder(userId, payload) {
     cgst: gst.cgst,
     sgst: gst.sgst,
     igst: gst.igst,
+    cgstRate: gst.cgstRate,
+    sgstRate: gst.sgstRate,
+    igstRate: gst.igstRate,
+    gstin: deliverySettings.gstin || '',
+    gstLegalName: deliverySettings.gstLegalName || '',
     gstLabel: gst.label,
     gstInclusive: gst.inclusive,
     platformFee: platformFee.amount,
@@ -542,6 +548,33 @@ async function adminOrderKpis(filter) {
   };
 }
 
+async function attachItemReturns(orders) {
+  const list = Array.isArray(orders) ? orders : [orders];
+  const ids = list.map((order) => order?._id).filter(Boolean);
+  const returns = ids.length
+    ? await ReturnRequest.find({ order: { $in: ids } }).sort({ createdAt: -1 }).lean()
+    : [];
+  const latestByItem = new Map();
+  returns.forEach((ret) => {
+    const key = `${ret.order}:${ret.orderItem}`;
+    if (!latestByItem.has(key)) latestByItem.set(key, ret);
+  });
+
+  const mapped = list.map((order) => {
+    const doc = withOverdue(order);
+    doc.items = (doc.items || []).map((item) => {
+      const ret = latestByItem.get(`${doc._id}:${item._id}`);
+      return {
+        ...item,
+        returnStatus: ret?.status || null,
+        returnReason: ret?.reason || null,
+      };
+    });
+    return doc;
+  });
+  return Array.isArray(orders) ? mapped : mapped[0];
+}
+
 async function listAdminOrders(query = {}) {
   const { status, search, payment, period = 'today', page = 1, limit = 20 } = query;
   const filter = buildAdminOrderFilter({ status, search, period, payment });
@@ -560,7 +593,7 @@ async function listAdminOrders(query = {}) {
   ]);
 
   return {
-    orders: orders.map(withOverdue),
+    orders: await attachItemReturns(orders),
     kpis,
     overdueCount,
     pagination: {
@@ -583,7 +616,7 @@ async function getById(id, user) {
     .populate('items.product', 'name slug images brand');
 
   if (!order) throw new ApiError(404, 'Order not found');
-  return withOverdue(order);
+  return attachItemReturns(order);
 }
 
 async function updateStatus(id, { status, note, trackingNumber }) {
@@ -646,14 +679,12 @@ async function updateStatus(id, { status, note, trackingNumber }) {
     message: `Your order #${order.orderNumber} is now ${status.replace(/_/g, ' ')}. ${note || ''}`,
   }).catch(() => {});
 
-  // Send customer status update email for shipped, delivered, or cancelled
-  if (['shipped', 'delivered', 'cancelled'].includes(status)) {
-    trySendCustomerOrderEmail(order, 'status_update', {
-      status,
-      trackingNumber: trackingNumber || order.shiprocket?.awbCode || order.trackingNumber,
-      trackingUrl: order.shiprocket?.trackingUrl || null,
-    });
-  }
+  // Email the customer for every status change.
+  trySendCustomerOrderEmail(order, 'status_update', {
+    status,
+    trackingNumber: trackingNumber || order.shiprocket?.awbCode || order.trackingNumber,
+    trackingUrl: order.shiprocket?.trackingUrl || null,
+  });
 
   // Real-time Push to user & live tracking room
   try {

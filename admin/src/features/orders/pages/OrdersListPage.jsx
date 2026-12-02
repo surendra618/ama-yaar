@@ -125,6 +125,11 @@ export default function OrdersListPage() {
               Overdue{o.overdueDays > 0 ? ` · ${o.overdueDays}d` : ''}
             </span>
           )}
+          {[...new Set((o.items || []).map((item) => item.returnStatus).filter(Boolean))].map((returnStatus) => (
+            <span key={returnStatus} className="inline-flex items-center rounded-md border border-orange-200 bg-orange-50 px-2 py-1 text-[11px] font-bold capitalize text-orange-800">
+              {returnStatus === 'refunded' ? 'Returned' : returnStatus.replace(/_/g, ' ')}
+            </span>
+          ))}
         </div>
       ),
     },

@@ -18,29 +18,66 @@ function normalizeState(value) {
   return STATE_ALIASES[raw] || raw;
 }
 
+function clampRate(value, fallback = 0) {
+  const n = Number(value);
+  const rate = Number.isFinite(n) ? n : fallback;
+  return Math.min(100, Math.max(0, rate));
+}
+
 function withGstDefaults(settings = {}) {
+  const upto = clampRate(settings.gstRateUpto ?? 5, 5);
+  const above = clampRate(settings.gstRateAbove ?? 18, 18);
   return {
     gstEnabled: settings.gstEnabled !== false,
     gstPriceMode: settings.gstPriceMode === 'inclusive' ? 'inclusive' : 'exclusive',
     gstStoreState: settings.gstStoreState || '',
-    gstSlabThreshold: Number(settings.gstSlabThreshold ?? 2500) || 0,
-    gstRateUpto: Number(settings.gstRateUpto ?? 5) || 0,
-    gstRateAbove: Number(settings.gstRateAbove ?? 18) || 0,
+    gstSlabThreshold: Math.max(0, Number(settings.gstSlabThreshold ?? 2500) || 0),
+    gstRateUpto: upto,
+    gstRateAbove: above,
+    gstCgstUpto: settings.gstCgstUpto == null ? upto / 2 : clampRate(settings.gstCgstUpto),
+    gstSgstUpto: settings.gstSgstUpto == null ? upto / 2 : clampRate(settings.gstSgstUpto),
+    gstIgstUpto: settings.gstIgstUpto == null ? upto : clampRate(settings.gstIgstUpto),
+    gstCgstAbove: settings.gstCgstAbove == null ? above / 2 : clampRate(settings.gstCgstAbove),
+    gstSgstAbove: settings.gstSgstAbove == null ? above / 2 : clampRate(settings.gstSgstAbove),
+    gstIgstAbove: settings.gstIgstAbove == null ? above : clampRate(settings.gstIgstAbove),
     gstOnDelivery: settings.gstOnDelivery !== false,
     gstOnPlatformFee: settings.gstOnPlatformFee !== false,
   };
 }
 
-function rateForLine(unitPrice, line, settings) {
-  if (!settings.gstEnabled) return 0;
-  const treatment = line?.gstTreatment || 'slab';
-  if (treatment === 'exempt') return 0;
-  if (treatment === 'fixed') return Math.max(0, Number(line.gstRate) || 0);
+function slabParts(unitPrice, settings) {
   const unit = Math.max(0, Number(unitPrice) || 0);
-  return unit <= settings.gstSlabThreshold ? settings.gstRateUpto : settings.gstRateAbove;
+  if (unit <= settings.gstSlabThreshold) {
+    return { cgst: settings.gstCgstUpto, sgst: settings.gstSgstUpto, igst: settings.gstIgstUpto };
+  }
+  return { cgst: settings.gstCgstAbove, sgst: settings.gstSgstAbove, igst: settings.gstIgstAbove };
 }
 
-export function calculateGst({
+function partsForLine(unitPrice, line, settings) {
+  const empty = { cgst: 0, sgst: 0, igst: 0 };
+  if (!settings.gstEnabled) return empty;
+  const treatment = line?.gstTreatment || 'slab';
+  if (treatment === 'exempt') return empty;
+  const slab = slabParts(unitPrice, settings);
+  if (treatment === 'fixed') {
+    const total = clampRate(line?.gstRate);
+    const intra = slab.cgst + slab.sgst;
+    if (intra <= 0) return { cgst: total / 2, sgst: total / 2, igst: total };
+    return {
+      cgst: (total * slab.cgst) / intra,
+      sgst: (total * slab.sgst) / intra,
+      igst: total,
+    };
+  }
+  return slab;
+}
+
+function taxOn(net, rate, inclusive) {
+  if (rate <= 0 || net <= 0) return 0;
+  return inclusive ? (net * rate) / (100 + rate) : (net * rate) / 100;
+}
+
+function calculateGst({
   lines = [],
   couponDiscount = 0,
   deliveryCharge = 0,
@@ -49,82 +86,124 @@ export function calculateGst({
   settings = {},
 } = {}) {
   const config = withGstDefaults(settings);
+  const storeState = normalizeState(config.gstStoreState);
+  const buyerState = normalizeState(customerState);
+  const known = Boolean(storeState && buyerState);
+  const supplyType = known && storeState !== buyerState ? 'inter' : 'intra';
+  const inclusive = config.gstPriceMode === 'inclusive';
+
   const priced = lines.map((line) => {
     const quantity = Math.max(0, Number(line.quantity) || 0);
     const unit = Math.max(0, Number(line.price) || 0);
-    return {
-      gross: unit * quantity,
-      rate: rateForLine(unit, line, config),
-    };
+    const parts = partsForLine(unit, line, config);
+    return { gross: unit * quantity, parts };
   });
 
   const goodsGross = priced.reduce((sum, line) => sum + line.gross, 0);
   const coupon = Math.min(goodsGross, Math.max(0, Number(couponDiscount) || 0));
-  let goodsTax = 0;
-  let taxableNet = 0;
 
-  priced.forEach((line) => {
+  let taxableNet = 0;
+  let goodsTax = 0;
+  let goodsCgst = 0;
+  let goodsSgst = 0;
+  let goodsIgst = 0;
+  let weightCgst = 0;
+  let weightSgst = 0;
+  let weightIgst = 0;
+  let rateKey = null;
+  let uniform = true;
+
+  const nets = priced.map((line) => {
     const share = goodsGross > 0 ? line.gross / goodsGross : 0;
-    const net = Math.max(0, line.gross - coupon * share);
-    if (line.rate <= 0 || net <= 0) return;
-    taxableNet += net;
-    goodsTax += config.gstPriceMode === 'inclusive'
-      ? (net * line.rate) / (100 + line.rate)
-      : (net * line.rate) / 100;
+    return { ...line, net: Math.max(0, line.gross - coupon * share) };
   });
 
-  const weightedRate = taxableNet > 0
-    ? priced.reduce((sum, line) => {
-      const share = goodsGross > 0 ? line.gross / goodsGross : 0;
-      const net = Math.max(0, line.gross - coupon * share);
-      if (line.rate <= 0 || net <= 0) return sum;
-      return sum + (net / taxableNet) * line.rate;
-    }, 0)
-    : 0;
+  nets.forEach((line) => {
+    const combined = supplyType === 'inter' ? line.parts.igst : line.parts.cgst + line.parts.sgst;
+    if (combined <= 0 || line.net <= 0) return;
+    taxableNet += line.net;
+  });
+
+  nets.forEach((line) => {
+    const combined = supplyType === 'inter' ? line.parts.igst : line.parts.cgst + line.parts.sgst;
+    if (combined <= 0 || line.net <= 0 || taxableNet <= 0) return;
+    const amount = taxOn(line.net, combined, inclusive);
+    goodsTax += amount;
+    const key = `${line.parts.cgst}|${line.parts.sgst}|${line.parts.igst}`;
+    if (rateKey == null) rateKey = key;
+    else if (rateKey !== key) uniform = false;
+    const share = line.net / taxableNet;
+    weightCgst += share * line.parts.cgst;
+    weightSgst += share * line.parts.sgst;
+    weightIgst += share * line.parts.igst;
+    if (supplyType === 'inter') {
+      goodsIgst += amount;
+    } else {
+      const intra = line.parts.cgst + line.parts.sgst;
+      goodsCgst += intra > 0 ? amount * (line.parts.cgst / intra) : 0;
+      goodsSgst += intra > 0 ? amount * (line.parts.sgst / intra) : 0;
+    }
+  });
 
   let extraBase = 0;
   if (config.gstOnDelivery) extraBase += Math.max(0, Number(deliveryCharge) || 0);
   if (config.gstOnPlatformFee) extraBase += Math.max(0, Number(platformFee) || 0);
-  const extraTax = taxableNet > 0 && weightedRate > 0 ? (extraBase * weightedRate) / 100 : 0;
-  const tax = Math.round(goodsTax + extraTax);
-  const taxAdded = config.gstPriceMode === 'inclusive' ? Math.round(extraTax) : tax;
+  const extraRate = supplyType === 'inter' ? weightIgst : weightCgst + weightSgst;
+  const extraTax = taxableNet > 0 && extraRate > 0 ? (extraBase * extraRate) / 100 : 0;
+  let extraCgst = 0;
+  let extraSgst = 0;
+  let extraIgst = 0;
+  if (extraTax > 0) {
+    if (supplyType === 'inter') extraIgst = extraTax;
+    else {
+      const intra = weightCgst + weightSgst;
+      extraCgst = intra > 0 ? extraTax * (weightCgst / intra) : 0;
+      extraSgst = intra > 0 ? extraTax * (weightSgst / intra) : 0;
+    }
+  }
 
   let cgst = 0;
   let sgst = 0;
   let igst = 0;
-  let supplyType = 'unsplit';
-  const storeState = normalizeState(config.gstStoreState);
-  const buyerState = normalizeState(customerState);
-  if (tax > 0 && storeState && buyerState) {
-    if (storeState === buyerState) {
-      cgst = Math.floor(tax / 2);
-      sgst = tax - cgst;
-      supplyType = 'intra';
-    } else {
-      igst = tax;
-      supplyType = 'inter';
-    }
+  let tax = Math.round(goodsTax + extraTax);
+  if (known && supplyType === 'inter') {
+    igst = Math.round(goodsIgst + extraIgst);
+    tax = igst;
+  } else if (known) {
+    cgst = Math.round(goodsCgst + extraCgst);
+    sgst = Math.round(goodsSgst + extraSgst);
+    tax = cgst + sgst;
   }
+  const taxAdded = inclusive ? Math.round(extraTax) : tax;
+
+  const sample = uniform && rateKey
+    ? {
+      cgst: Number(rateKey.split('|')[0]),
+      sgst: Number(rateKey.split('|')[1]),
+      igst: Number(rateKey.split('|')[2]),
+    }
+    : null;
 
   let label = 'GST';
   if (!config.gstEnabled || tax <= 0) label = 'GST not applicable';
-  else if (supplyType === 'intra') label = 'CGST + SGST';
-  else if (supplyType === 'inter') label = 'IGST';
-  else if (config.gstPriceMode === 'inclusive') label = 'GST included';
+  else if (known && supplyType === 'inter') label = 'IGST';
+  else if (known) label = 'CGST + SGST';
+  else if (inclusive) label = 'GST included';
 
-  return { tax, taxAdded, cgst, sgst, igst, label, inclusive: config.gstPriceMode === 'inclusive', supplyType };
+  return {
+    tax,
+    taxAdded,
+    cgst,
+    sgst,
+    igst,
+    cgstRate: sample ? sample.cgst : null,
+    sgstRate: sample ? sample.sgst : null,
+    igstRate: sample ? sample.igst : null,
+    label,
+    inclusive,
+    supplyType: known ? supplyType : 'unsplit',
+    enabled: config.gstEnabled,
+  };
 }
 
-function describeGstSupply(tax, storeState, customerState) {
-  const amount = Math.max(0, Math.round(Number(tax) || 0));
-  const store = normalizeState(storeState);
-  const buyer = normalizeState(customerState);
-  if (amount <= 0 || !store || !buyer) return null;
-  if (store === buyer) {
-    const cgst = Math.floor(amount / 2);
-    return { label: 'CGST + SGST', cgst, sgst: amount - cgst, igst: 0 };
-  }
-  return { label: 'IGST', cgst: 0, sgst: 0, igst: amount };
-}
-
-export { calculateGst, describeGstSupply };
+export { calculateGst };

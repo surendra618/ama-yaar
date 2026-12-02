@@ -26,6 +26,12 @@ const settingSchema = new mongoose.Schema(
     gstSlabThreshold: { type: Number, default: 2500, min: 0 },
     gstRateUpto: { type: Number, default: 5, min: 0 },
     gstRateAbove: { type: Number, default: 18, min: 0 },
+    gstCgstUpto: { type: Number, default: 2.5, min: 0 },
+    gstSgstUpto: { type: Number, default: 2.5, min: 0 },
+    gstIgstUpto: { type: Number, default: 5, min: 0 },
+    gstCgstAbove: { type: Number, default: 9, min: 0 },
+    gstSgstAbove: { type: Number, default: 9, min: 0 },
+    gstIgstAbove: { type: Number, default: 18, min: 0 },
     gstOnDelivery: { type: Boolean, default: true },
     gstOnPlatformFee: { type: Boolean, default: true },
 

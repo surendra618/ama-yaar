@@ -35,7 +35,7 @@ import {
 } from '../../account/accountSlice';
 import { fetchCart, resetCart, clearCart, closeDrawer, applyCoupon, removeCoupon } from '../../cart/cartSlice';
 import { isCreatorPromoCode, setCreatorPromoActive } from '../../creators/creatorPromo';
-import { describeGstSupply } from '../../../utils/gst';
+import { calculateGst } from '../../../utils/gst';
 import { createOrder } from '../../orders/ordersSlice';
 import Loader from '../../../components/Loader';
 import AuthPopupModal from '../../../components/AuthPopupModal';
@@ -64,10 +64,28 @@ export default function CheckoutPage() {
   const [activeCoupons, setActiveCoupons] = useState([]);
   const [receiptOpen, setReceiptOpen] = useState(false);
   const selectedAddr = addresses.find((a) => a._id === selectedAddressId) || addresses[0];
-  const gstSupply = describeGstSupply(summary.tax, summary.gstStoreState, selectedAddr?.state);
-  const gstLabel = summary.gstInclusive
-    ? 'GST included'
-    : gstSupply?.label || summary.gstLabel || 'GST';
+  const gstPreview = items.length > 0 && summary.gstSettings
+    ? calculateGst({
+      lines: items.map((item) => ({
+        price: item.price,
+        quantity: item.quantity || 1,
+        gstTreatment: item.product?.gstTreatment || item.gstTreatment,
+        gstRate: item.product?.gstRate ?? item.gstRate,
+      })),
+      couponDiscount: summary.couponDiscount || 0,
+      deliveryCharge: summary.deliveryCharge || 0,
+      platformFee: summary.platformFee || 0,
+      customerState: selectedAddr?.state || '',
+      settings: summary.gstSettings,
+    })
+    : null;
+  const gstLabel = gstPreview
+    ? (gstPreview.inclusive ? 'GST included' : gstPreview.label)
+    : (summary.gstLabel || 'GST');
+  const gstTax = gstPreview ? gstPreview.tax : summary.tax;
+  const payable = gstPreview
+    ? Math.max(0, Math.round((Number(summary.total) || 0) - (Number(summary.taxAdded ?? summary.tax) || 0) + (Number(gstPreview.taxAdded) || 0)))
+    : (Number(summary.total) || 0);
 
   useEffect(() => {
     if (step === 3 && currentOrder?._id) setReceiptOpen(true);
@@ -979,7 +997,7 @@ export default function CheckoutPage() {
                     onClick={handlePlaceOrder}
                     className="flex items-center gap-2.5 rounded-lg bg-black px-8 py-4 text-xs font-black text-white uppercase tracking-wider shadow-md hover:bg-neutral-800 transition duration-200 disabled:opacity-50"
                   >
-                    {orderPlacing ? 'Securing Order...' : `Pay ₹${summary.total?.toLocaleString('en-IN')} & Place Order`}
+                    {orderPlacing ? 'Securing Order...' : `Pay ₹${payable.toLocaleString('en-IN')} & Place Order`}
                   </button>
                 </div>
               </div>
@@ -1126,24 +1144,24 @@ export default function CheckoutPage() {
               </div>
               <div className="flex justify-between">
                 <span>{gstLabel}</span>
-                <span>₹{summary.tax?.toLocaleString('en-IN')}</span>
+                <span>₹{(gstTax || 0).toLocaleString('en-IN')}</span>
               </div>
-              {gstSupply?.cgst > 0 && !summary.gstInclusive && (
+              {gstPreview?.cgst > 0 && !gstPreview.inclusive && (
                 <div className="flex justify-between text-neutral-500 text-xs">
-                  <span>CGST</span>
-                  <span>₹{gstSupply.cgst.toLocaleString('en-IN')}</span>
+                  <span>CGST{gstPreview.cgstRate != null ? ` @ ${gstPreview.cgstRate}%` : ''}</span>
+                  <span>₹{gstPreview.cgst.toLocaleString('en-IN')}</span>
                 </div>
               )}
-              {gstSupply?.sgst > 0 && !summary.gstInclusive && (
+              {gstPreview?.sgst > 0 && !gstPreview.inclusive && (
                 <div className="flex justify-between text-neutral-500 text-xs">
-                  <span>SGST</span>
-                  <span>₹{gstSupply.sgst.toLocaleString('en-IN')}</span>
+                  <span>SGST{gstPreview.sgstRate != null ? ` @ ${gstPreview.sgstRate}%` : ''}</span>
+                  <span>₹{gstPreview.sgst.toLocaleString('en-IN')}</span>
                 </div>
               )}
-              {gstSupply?.igst > 0 && !summary.gstInclusive && (
+              {gstPreview?.igst > 0 && !gstPreview.inclusive && (
                 <div className="flex justify-between text-neutral-500 text-xs">
-                  <span>IGST</span>
-                  <span>₹{gstSupply.igst.toLocaleString('en-IN')}</span>
+                  <span>IGST{gstPreview.igstRate != null ? ` @ ${gstPreview.igstRate}%` : ''}</span>
+                  <span>₹{gstPreview.igst.toLocaleString('en-IN')}</span>
                 </div>
               )}
               {summary.platformFee > 0 && (
@@ -1154,7 +1172,7 @@ export default function CheckoutPage() {
               )}
               <div className="flex justify-between pt-3 border-t border-neutral-200 text-black">
                 <span className="text-xs font-black uppercase tracking-wider">Payable Total</span>
-                <span className="text-lg font-black text-black">₹{summary.total?.toLocaleString('en-IN')}</span>
+                <span className="text-lg font-black text-black">₹{payable.toLocaleString('en-IN')}</span>
               </div>
             </div>
           </div>

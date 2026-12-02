@@ -4,6 +4,39 @@ const Notification = require('../notification/notification.model');
 const ApiError = require('../../utils/ApiError');
 const { notifyAdmins } = require('../notification/adminNotifier');
 const { reverseOrderCommission } = require('../creator/creator.service');
+const { sendEmail } = require('../../config/mailer');
+const User = require('../user/user.model');
+const { emitAdminEvent } = require('../../config/socket');
+
+const RETURN_LABELS = {
+  requested: 'Return requested',
+  approved: 'Return approved',
+  rejected: 'Return rejected',
+  picked_up: 'Return picked up',
+  verified: 'Return verified',
+  refunded: 'Returned',
+};
+
+function returnLabel(status) {
+  return RETURN_LABELS[status] || String(status || '').replace(/_/g, ' ');
+}
+
+async function emailCustomerReturn({ to, name, orderNumber, productName, status }) {
+  if (!to) return;
+  const label = returnLabel(status);
+  await sendEmail({
+    to,
+    subject: `${label}: #${orderNumber} - AMA-YAAR`,
+    text: `Hi ${name || 'there'}, ${productName || 'a product'} on order #${orderNumber} is now ${label}.`,
+    html: `
+      <div style="font-family:sans-serif;padding:16px;color:#111;">
+        <h2 style="margin:0 0 8px;">${label}</h2>
+        <p>Hi ${name || 'there'},</p>
+        <p><strong>${productName || 'A product'}</strong> on order <strong>#${orderNumber}</strong> is now <strong>${label}</strong>.</p>
+      </div>
+    `,
+  }).catch(() => {});
+}
 
 async function list(user, query = {}) {
   const { status, page = 1, limit = 20 } = query;
@@ -71,8 +104,29 @@ async function create(userId, data) {
     user: userId,
     type: 'return',
     title: 'Return Request Submitted',
-    message: `Your return request for order #${order.orderNumber || order._id} has been received and is under review.`,
+    message: `Your return request for ${item?.name || 'a product'} on order #${order.orderNumber || order._id} has been received and is under review.`,
   }).catch(() => {});
+
+  const customer = await User.findById(userId).select('name email').lean();
+  emailCustomerReturn({
+    to: customer?.email,
+    name: customer?.name,
+    orderNumber: order.orderNumber || String(order._id).slice(-6).toUpperCase(),
+    productName: item?.name,
+    status: 'requested',
+  });
+
+  try {
+    emitAdminEvent('return_requested', {
+      returnId: returnReq._id,
+      orderId: order._id,
+      orderNumber: order.orderNumber,
+      customerName: customer?.name || order.shippingAddress?.fullName,
+      productName: item?.name,
+      status: 'requested',
+      reason,
+    });
+  } catch (_) {}
 
   // Notify Admins about return request
   notifyAdmins({
@@ -108,8 +162,38 @@ async function updateStatus(id, { status, refundAmount, adminComment }) {
 
   const doc = await ReturnRequest.findByIdAndUpdate(id, updateData, { new: true })
     .populate('user', 'name email')
-    .populate('order', 'orderNumber');
+    .populate('order', 'orderNumber items');
   if (!doc) throw new ApiError(404, 'Return request not found');
+
+  const productName = doc.order?.items?.find((item) => String(item._id) === String(doc.orderItem))?.name;
+  const orderNumber = doc.order?.orderNumber || doc.order;
+  const label = returnLabel(status);
+
+  emailCustomerReturn({
+    to: doc.user?.email,
+    name: doc.user?.name,
+    orderNumber,
+    productName,
+    status,
+  });
+
+  notifyAdmins({
+    event: 'newReturn',
+    subject: `${label}: #${orderNumber}${productName ? ` (${productName})` : ''}`,
+    text: `${productName || 'A product'} on order #${orderNumber} is now ${label}.`,
+    html: `<div style="font-family:sans-serif;padding:16px;"><p><strong>${productName || 'A product'}</strong> on order <strong>#${orderNumber}</strong> is now <strong>${label}</strong>.</p></div>`,
+  }).catch(() => {});
+
+  try {
+    emitAdminEvent('return_requested', {
+      returnId: doc._id,
+      orderId: doc.order?._id || doc.order,
+      orderNumber,
+      customerName: doc.user?.name,
+      productName,
+      status,
+    });
+  } catch (_) {}
 
   // Reverse creator commission if return is approved/refunded
   if (['refunded', 'verified'].includes(status)) {

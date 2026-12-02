@@ -113,6 +113,9 @@ async function updateDeliverySettings(data = {}) {
   if (data.gstSlabThreshold !== undefined) update.gstSlabThreshold = Math.max(0, Number(data.gstSlabThreshold) || 0);
   if (data.gstRateUpto !== undefined) update.gstRateUpto = Math.min(100, Math.max(0, Number(data.gstRateUpto) || 0));
   if (data.gstRateAbove !== undefined) update.gstRateAbove = Math.min(100, Math.max(0, Number(data.gstRateAbove) || 0));
+  ['gstCgstUpto', 'gstSgstUpto', 'gstIgstUpto', 'gstCgstAbove', 'gstSgstAbove', 'gstIgstAbove'].forEach((field) => {
+    if (data[field] !== undefined) update[field] = Math.min(100, Math.max(0, Number(data[field]) || 0));
+  });
   if (data.gstOnDelivery !== undefined) update.gstOnDelivery = Boolean(data.gstOnDelivery);
   if (data.gstOnPlatformFee !== undefined) update.gstOnPlatformFee = Boolean(data.gstOnPlatformFee);
 

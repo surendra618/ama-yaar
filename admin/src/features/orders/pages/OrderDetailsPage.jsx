@@ -903,6 +903,11 @@ export default function OrderDetailsPage() {
                   <span className="rounded-md bg-amber-100 text-amber-900 font-bold px-2 py-0.5 border border-amber-200">
                     Qty: {item.quantity}
                   </span>
+                  {item.returnStatus && (
+                    <span className="rounded-md bg-orange-50 text-orange-800 font-bold px-2 py-0.5 border border-orange-200 capitalize">
+                      {item.returnStatus === 'refunded' ? 'Returned' : item.returnStatus.replace(/_/g, ' ')}
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -956,19 +961,19 @@ export default function OrderDetailsPage() {
           </div>
           {order.cgst > 0 && (
             <div className="flex justify-between text-slate-500 text-xs font-medium">
-              <span>CGST</span>
+              <span>CGST{order.cgstRate != null ? ` @ ${order.cgstRate}%` : ''}</span>
               <span>₹{order.cgst?.toLocaleString('en-IN')}</span>
             </div>
           )}
           {order.sgst > 0 && (
             <div className="flex justify-between text-slate-500 text-xs font-medium">
-              <span>SGST</span>
+              <span>SGST{order.sgstRate != null ? ` @ ${order.sgstRate}%` : ''}</span>
               <span>₹{order.sgst?.toLocaleString('en-IN')}</span>
             </div>
           )}
           {order.igst > 0 && (
             <div className="flex justify-between text-slate-500 text-xs font-medium">
-              <span>IGST</span>
+              <span>IGST{order.igstRate != null ? ` @ ${order.igstRate}%` : ''}</span>
               <span>₹{order.igst?.toLocaleString('en-IN')}</span>
             </div>
           )}

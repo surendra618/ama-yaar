@@ -14,6 +14,7 @@ import {
   ExternalLink,
   CheckCircle2,
   Package,
+  RotateCcw,
   Users,
   Wallet,
   X,
@@ -102,7 +103,7 @@ export default function Topbar({ onMenuClick }) {
     joinAdminRoom();
 
     const showAlert = (alert) => {
-      if (alert.kind === 'order') {
+      if (alert.kind === 'order' || alert.kind === 'return') {
         orderAlarmRef.current = true;
         if (getAudioPermission() === 'granted') startOrderAlarm();
         else setAudioPromptOpen(true);
@@ -184,21 +185,46 @@ export default function Topbar({ onMenuClick }) {
       ]);
     };
 
+    const handleReturn = (data) => {
+      const label = String(data.status || 'requested').replace(/_/g, ' ');
+      const alert = {
+        id: `return-${data.returnId || Date.now()}`,
+        kind: 'return',
+        title: data.productName ? `${data.productName}` : 'Product return',
+        message: `${data.customerName || 'A customer'} · order #${data.orderNumber || ''} is ${label}`,
+        to: data.orderId ? `/orders/${data.orderId}` : '/returns',
+      };
+      showAlert(alert);
+      setNotificationsList((prev) => [
+        {
+          id: alert.id,
+          title: `Return ${label}: #${data.orderNumber || ''}`,
+          message: alert.message,
+          time: 'Just now',
+          icon: RotateCcw,
+          unread: true,
+          to: alert.to,
+        },
+        ...prev.slice(0, 19),
+      ]);
+    };
+
     const handleAdminNotif = (data) => {
       const title = data.title || 'New Admin Alert';
+      const isReturn = /return/i.test(title);
       const isPayout = /payout/i.test(title);
       const isCreator = /creator/i.test(title);
       const isOrder = /order/i.test(title);
-      if (!isCreator && !isOrder && !isPayout) playNotificationSound();
+      if (!isCreator && !isOrder && !isPayout && !isReturn) playNotificationSound();
       setNotificationsList((prev) => [
         {
           id: Date.now(),
           title,
           message: data.message || '',
           time: 'Just now',
-          icon: isPayout ? Wallet : isCreator ? Users : isOrder ? Package : Sparkles,
+          icon: isReturn ? RotateCcw : isPayout ? Wallet : isCreator ? Users : isOrder ? Package : Sparkles,
           unread: true,
-          to: isPayout || isCreator ? '/creators' : isOrder ? '/orders' : '/activity',
+          to: isReturn ? '/returns' : isPayout || isCreator ? '/creators' : isOrder ? '/orders' : '/activity',
           tab: isPayout ? 'payouts' : undefined,
         },
         ...prev.slice(0, 19),
@@ -208,18 +234,20 @@ export default function Topbar({ onMenuClick }) {
     socket.on('order_placed', handleNewOrder);
     socket.on('creator_applied', handleNewCreator);
     socket.on('payout_requested', handleNewPayout);
+    socket.on('return_requested', handleReturn);
     socket.on('new_admin_notification', handleAdminNotif);
 
     return () => {
       socket.off('order_placed', handleNewOrder);
       socket.off('creator_applied', handleNewCreator);
       socket.off('payout_requested', handleNewPayout);
+      socket.off('return_requested', handleReturn);
       socket.off('new_admin_notification', handleAdminNotif);
     };
   }, []);
 
   useEffect(() => {
-    if (!liveAlert || liveAlert.kind === 'order' || liveAlert.kind === 'payout') return undefined;
+    if (!liveAlert || liveAlert.kind === 'order' || liveAlert.kind === 'return' || liveAlert.kind === 'payout') return undefined;
     const timer = setTimeout(() => setLiveAlert(null), 8000);
     return () => clearTimeout(timer);
   }, [liveAlert]);
@@ -227,7 +255,7 @@ export default function Topbar({ onMenuClick }) {
   useEffect(() => () => stopOrderAlarm(), []);
 
   const dismissLiveAlert = ({ stopRing = false } = {}) => {
-    if (stopRing || liveAlert?.kind === 'order') {
+    if (stopRing || liveAlert?.kind === 'order' || liveAlert?.kind === 'return') {
       orderAlarmRef.current = false;
       stopOrderAlarm();
     }
@@ -494,39 +522,41 @@ export default function Topbar({ onMenuClick }) {
       </div>
 
       {liveAlert && (
-        <div className="pointer-events-none fixed inset-0 z-[70] flex items-center justify-center p-4">
+        <div className="pointer-events-none fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/25 p-6">
         <div
-          className="pointer-events-auto w-[min(100%-2rem,24rem)] rounded-xl border border-slate-200 bg-white p-4 shadow-2xl"
+          className="pointer-events-auto w-[min(100%,40rem)] rounded-2xl border border-slate-200 bg-white p-7 shadow-2xl sm:p-8"
           style={{ animation: 'ay-popup-in 280ms cubic-bezier(0.16, 1, 0.3, 1) both' }}
         >
           <style>{`@keyframes ay-popup-in { 0% { opacity: 0; transform: translateY(10px) scale(0.94); } 100% { opacity: 1; transform: translateY(0) scale(1); } }`}</style>
-          <div className="flex items-start gap-3">
-            <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${
+          <div className="flex items-start gap-5">
+            <div className={`flex h-16 w-16 shrink-0 items-center justify-center rounded-full ${
               liveAlert.kind === 'order'
                 ? 'bg-emerald-50 text-emerald-600'
+                : liveAlert.kind === 'return'
+                  ? 'bg-orange-50 text-orange-600'
                 : liveAlert.kind === 'payout'
                   ? 'bg-indigo-50 text-indigo-600'
                   : 'bg-amber-50 text-amber-600'
             }`}>
-              {liveAlert.kind === 'order' ? <Package className="h-5 w-5" /> : liveAlert.kind === 'payout' ? <Wallet className="h-5 w-5" /> : <Users className="h-5 w-5" />}
+              {liveAlert.kind === 'order' ? <Package className="h-8 w-8" /> : liveAlert.kind === 'return' ? <RotateCcw className="h-8 w-8" /> : liveAlert.kind === 'payout' ? <Wallet className="h-8 w-8" /> : <Users className="h-8 w-8" />}
             </div>
             <div className="min-w-0 flex-1">
-              <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">
-                {liveAlert.kind === 'order' ? 'New order' : liveAlert.kind === 'payout' ? 'Payout request' : 'New creator'}
+              <p className="text-xs font-black uppercase tracking-wider text-slate-400">
+                {liveAlert.kind === 'order' ? 'New order' : liveAlert.kind === 'return' ? 'Product return' : liveAlert.kind === 'payout' ? 'Payout request' : 'New creator'}
               </p>
-              <p className="mt-0.5 text-sm font-bold text-slate-900">{liveAlert.title}</p>
-              <p className="mt-0.5 text-xs text-slate-500">{liveAlert.message}</p>
+              <p className="mt-1.5 text-2xl font-bold leading-tight text-slate-900">{liveAlert.title}</p>
+              <p className="mt-2 text-base text-slate-500">{liveAlert.message}</p>
               {liveAlert.kind === 'payout' && (
-                <p className="mt-2 inline-flex rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-black text-indigo-700">
+                <p className="mt-3 inline-flex rounded-full bg-indigo-50 px-3 py-1 text-sm font-black text-indigo-700">
                   {liveAlert.count} waiting
                 </p>
               )}
-              <div className="mt-3 flex items-center gap-2">
-                {liveAlert.kind === 'order' && (
+              <div className="mt-6 flex items-center gap-3">
+                {(liveAlert.kind === 'order' || liveAlert.kind === 'return') && (
                   <button
                     type="button"
                     onClick={() => dismissLiveAlert({ stopRing: true })}
-                    className="rounded-md bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-700"
+                    className="rounded-lg bg-rose-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-rose-700"
                   >
                     Stop ring
                   </button>
@@ -534,7 +564,7 @@ export default function Topbar({ onMenuClick }) {
                 <button
                   type="button"
                   onClick={() => openAlert(liveAlert)}
-                  className="text-xs font-bold text-indigo-600 hover:underline"
+                  className="rounded-lg bg-slate-900 px-5 py-2.5 text-sm font-bold text-white hover:bg-slate-800"
                 >
                   Open
                 </button>
@@ -543,10 +573,10 @@ export default function Topbar({ onMenuClick }) {
             <button
               type="button"
               onClick={() => dismissLiveAlert({ stopRing: true })}
-              className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+              className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
               aria-label="Dismiss alert"
             >
-              <X className="h-4 w-4" />
+              <X className="h-5 w-5" />
             </button>
           </div>
         </div>

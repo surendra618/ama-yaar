@@ -62,6 +62,7 @@ const recalcLocalSummary = (state) => {
     gstLabel: gst.label,
     gstInclusive: gst.inclusive,
     gstStoreState: settings.gstStoreState || 'Delhi',
+    gstSettings: settings,
     platformFee,
     platformFeeLabel: settings.platformFeeLabel || 'Platform fee',
     total,
