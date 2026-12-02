@@ -10,6 +10,7 @@ import {
   clearCurrentCategory,
 } from '../categoriesSlice';
 import api from '../../../lib/axios';
+import { fileDropProps, isImageFile } from '../../../lib/fileDrop';
 import getMediaUrl from '../../../utils/mediaUrl';
 import toast from '../../../utils/toast';
 
@@ -56,7 +57,7 @@ export default function CategoryFormPage() {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (!file.type.startsWith('image/')) {
+    if (!isImageFile(file)) {
       toast.error('Please select a valid image file (PNG, JPG, WEBP).');
       return;
     }
@@ -198,7 +199,14 @@ export default function CategoryFormPage() {
               <span className="text-[11px] font-semibold text-slate-600 flex items-center gap-1.5">
                 <Upload className="h-3.5 w-3.5 text-black" /> Option A: Select File from Computer
               </span>
-              <label className="relative flex flex-col items-center justify-center rounded-md border border-dashed border-slate-300 bg-slate-50 p-3.5 text-center cursor-pointer hover:bg-slate-100/70 hover:border-slate-400 transition">
+              <label
+                className="relative flex flex-col items-center justify-center rounded-md border border-dashed border-slate-300 bg-slate-50 p-3.5 text-center cursor-pointer hover:bg-slate-100/70 hover:border-slate-400 transition data-[dragging=true]:border-black data-[dragging=true]:bg-slate-100"
+                {...fileDropProps((e) => handleFileUpload(e, 'image'), {
+                  accept: 'image/*',
+                  disabled: uploadingImage,
+                  onReject: () => toast.error('Please drop an image file (PNG, JPG, WEBP).'),
+                })}
+              >
                 <input type="file" accept="image/*" onChange={(e) => handleFileUpload(e, 'image')} className="hidden" />
                 {uploadingImage ? (
                   <div className="flex items-center gap-2 py-1">

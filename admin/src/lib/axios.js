@@ -15,9 +15,9 @@ const getApiBaseUrl = () => {
   if (envUrl) return envUrl;
   if (import.meta.env.MODE === 'production') return 'https://ama-yaar-backend-dev.vercel.app/api/v1';
   if (typeof window !== 'undefined' && window.location.hostname) {
-    return `http://${window.location.hostname}:5000/api/v1`;
+    return `http://${window.location.hostname}:5005/api/v1`;
   }
-  return 'http://localhost:5000/api/v1';
+  return 'http://localhost:5005/api/v1';
 };
 
 const defaultBaseUrl = getApiBaseUrl();

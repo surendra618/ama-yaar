@@ -31,6 +31,7 @@ import {
   clearCurrentProduct,
 } from '../productsSlice';
 import api from '../../../lib/axios';
+import { fileDropProps, isImageFile } from '../../../lib/fileDrop';
 import getMediaUrl from '../../../utils/mediaUrl';
 import SizeChartPreviewModal from '../components/SizeChartPreviewModal';
 
@@ -243,7 +244,7 @@ export default function ProductFormPage() {
     const uploadedUrls = [];
     try {
       for (const original of files) {
-        if (!original.type.startsWith('image/')) continue;
+        if (!isImageFile(original)) continue;
         const file = await compressImageFile(original);
         const formData = new FormData();
         formData.append('image', file);
@@ -2151,7 +2152,14 @@ export default function ProductFormPage() {
                 <span className="text-[11px] font-semibold text-slate-600 flex items-center gap-1.5">
                   <Upload className="h-3.5 w-3.5 text-black" /> Option A: Select File(s) from Computer
                 </span>
-                <label className="relative flex flex-col items-center justify-center rounded-md border border-dashed border-slate-300 bg-slate-50 p-3.5 text-center cursor-pointer hover:bg-slate-100/70 hover:border-slate-400 transition">
+                <label
+                  className="relative flex flex-col items-center justify-center rounded-md border border-dashed border-slate-300 bg-slate-50 p-3.5 text-center cursor-pointer hover:bg-slate-100/70 hover:border-slate-400 transition data-[dragging=true]:border-black data-[dragging=true]:bg-slate-100"
+                  {...fileDropProps(handleFileUpload, {
+                    accept: 'image/*',
+                    disabled: uploading,
+                    onReject: () => setUploadError('Please drop an image file (PNG, JPG, WEBP).'),
+                  })}
+                >
                   <input type="file" accept="image/*" multiple onChange={handleFileUpload} className="hidden" />
                   {uploading ? (
                     <div className="flex items-center gap-2 py-1">

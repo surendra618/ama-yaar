@@ -88,7 +88,7 @@ try {
   console.log('\n==========================================================');
   console.log(`  AMA YAAR Storefront (ngrok): ${url}`);
   console.log(`  AMA YAAR Admin (ngrok):      ${url}/admin`);
-  console.log('  Proxying /api, /uploads & /socket.io -> localhost:5000');
+  console.log('  Proxying /api, /uploads & /socket.io -> localhost:5005');
   console.log('==========================================================\n');
 } catch (err) {
   console.error('[NGROK] Failed to start tunnel:', err.message || err);

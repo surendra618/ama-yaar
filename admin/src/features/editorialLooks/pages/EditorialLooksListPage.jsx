@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { fetchEditorialLooks, createEditorialLook, updateEditorialLook, deleteEditorialLook } from '../editorialLooksSlice';
 import api from '../../../lib/axios';
+import { fileDropProps } from '../../../lib/fileDrop';
 import resolveMediaUrl from '../../../utils/mediaUrl';
 
 const GRADIENT_PRESETS = [
@@ -420,7 +421,10 @@ export default function EditorialLooksListPage() {
               <div className="space-y-2">
                 <label className="block text-xs font-bold text-slate-700">Model Look Image *</label>
                 <div className="flex flex-col sm:flex-row gap-3">
-                  <label className="flex-1 flex flex-col items-center justify-center p-3 border-2 border-dashed border-slate-300 hover:border-indigo-500 rounded-md cursor-pointer transition bg-slate-50">
+                  <label
+                    className="flex-1 flex flex-col items-center justify-center p-3 border-2 border-dashed border-slate-300 hover:border-indigo-500 rounded-md cursor-pointer transition bg-slate-50 data-[dragging=true]:border-indigo-600 data-[dragging=true]:bg-indigo-50"
+                    {...fileDropProps(handleImageFileChange, { accept: 'image/*' })}
+                  >
                     <Upload className="h-5 w-5 text-slate-400 mb-1" />
                     <span className="text-xs font-medium text-slate-600">Upload Cutout PNG Image</span>
                     <input type="file" accept="image/*" onChange={handleImageFileChange} className="hidden" />

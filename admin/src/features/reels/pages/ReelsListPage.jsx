@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { fetchReels, createReel, deleteReel, updateReel } from '../reelsSlice';
 import api from '../../../lib/axios';
+import { fileDropProps } from '../../../lib/fileDrop';
 import getMediaUrl from '../../../utils/mediaUrl';
 import {
   getInstagramShortcode,
@@ -807,7 +808,10 @@ export default function ReelsListPage() {
                       <span className="text-[11px] font-semibold text-slate-600 flex items-center gap-1.5">
                         <Upload className="h-3.5 w-3.5 text-black" /> Option A: Select File from Computer
                       </span>
-                      <label className="relative flex flex-col items-center justify-center rounded-md border border-dashed border-slate-300 bg-slate-50 p-2.5 text-center cursor-pointer hover:bg-slate-100/70 hover:border-slate-400 transition">
+                      <label
+                        className="relative flex flex-col items-center justify-center rounded-md border border-dashed border-slate-300 bg-slate-50 p-2.5 text-center cursor-pointer hover:bg-slate-100/70 hover:border-slate-400 transition data-[dragging=true]:border-indigo-600 data-[dragging=true]:bg-indigo-50"
+                        {...fileDropProps((e) => handleFileChange(e, 'poster'), { accept: 'image/*' })}
+                      >
                         <input
                           type="file"
                           accept="image/*"
@@ -889,7 +893,10 @@ export default function ReelsListPage() {
                       <span className="text-[11px] font-semibold text-slate-600 flex items-center gap-1.5">
                         <Upload className="h-3.5 w-3.5 text-black" /> Option A: Select File from Computer
                       </span>
-                      <label className="relative flex flex-col items-center justify-center rounded-md border border-dashed border-slate-300 bg-slate-50 p-2.5 text-center cursor-pointer hover:bg-slate-100/70 hover:border-slate-400 transition">
+                      <label
+                        className="relative flex flex-col items-center justify-center rounded-md border border-dashed border-slate-300 bg-slate-50 p-2.5 text-center cursor-pointer hover:bg-slate-100/70 hover:border-slate-400 transition data-[dragging=true]:border-emerald-600 data-[dragging=true]:bg-emerald-50"
+                        {...fileDropProps((e) => handleFileChange(e, 'altPoster'), { accept: 'image/*' })}
+                      >
                         <input
                           type="file"
                           accept="image/*"

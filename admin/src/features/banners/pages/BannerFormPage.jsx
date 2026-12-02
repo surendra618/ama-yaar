@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { fetchBannerById, createBanner, updateBanner, clearCurrentBanner } from '../bannersSlice';
 import api from '../../../lib/axios';
+import { fileDropProps, isImageFile } from '../../../lib/fileDrop';
 import getMediaUrl from '../../../utils/mediaUrl';
 
 const emptyForm = {
@@ -80,7 +81,7 @@ export default function BannerFormPage() {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (!file.type.startsWith('image/')) {
+    if (!isImageFile(file)) {
       setUploadError('Please select a valid image file (PNG, JPG, WEBP).');
       return;
     }
@@ -277,7 +278,14 @@ export default function BannerFormPage() {
             </div>
 
             {/* Direct File Select */}
-            <label className="relative flex flex-col items-center justify-center rounded-md border border-dashed border-slate-300 bg-slate-50 p-3 text-center cursor-pointer hover:bg-slate-100/70 hover:border-slate-400 transition">
+            <label
+              className="relative flex flex-col items-center justify-center rounded-md border border-dashed border-slate-300 bg-slate-50 p-3 text-center cursor-pointer hover:bg-slate-100/70 hover:border-slate-400 transition data-[dragging=true]:border-black data-[dragging=true]:bg-slate-100"
+              {...fileDropProps((e) => handleFileUpload(e, 'image'), {
+                accept: 'image/*',
+                disabled: uploadingField === 'image',
+                onReject: () => setUploadError('Please drop an image file (PNG, JPG, WEBP).'),
+              })}
+            >
               <input
                 type="file"
                 accept="image/*"
@@ -353,7 +361,14 @@ export default function BannerFormPage() {
             </p>
 
             {/* Direct File Select */}
-            <label className="relative flex flex-col items-center justify-center rounded-md border border-dashed border-slate-300 bg-slate-50 p-3 text-center cursor-pointer hover:bg-slate-100/70 hover:border-slate-400 transition">
+            <label
+              className="relative flex flex-col items-center justify-center rounded-md border border-dashed border-slate-300 bg-slate-50 p-3 text-center cursor-pointer hover:bg-slate-100/70 hover:border-slate-400 transition data-[dragging=true]:border-black data-[dragging=true]:bg-slate-100"
+              {...fileDropProps((e) => handleFileUpload(e, 'mobileImage'), {
+                accept: 'image/*',
+                disabled: uploadingField === 'mobileImage',
+                onReject: () => setUploadError('Please drop an image file (PNG, JPG, WEBP).'),
+              })}
+            >
               <input
                 type="file"
                 accept="image/*"

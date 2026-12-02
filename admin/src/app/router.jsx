@@ -1,4 +1,4 @@
-import { createBrowserRouter } from 'react-router-dom';
+  import { createBrowserRouter } from 'react-router-dom';
 import DashboardLayout from '../layouts/DashboardLayout';
 import AuthLayout from '../layouts/AuthLayout';
 
