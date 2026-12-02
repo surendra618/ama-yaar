@@ -19,6 +19,7 @@ router.post('/payout-request', authenticate, controller.requestPayout);
 // Admin Routes
 router.get('/admin/list', authenticate, role('admin', 'superadmin'), controller.listAdmin);
 router.patch('/admin/:id/status', authenticate, role('admin', 'superadmin'), controller.updateStatusAdmin);
+router.patch('/admin/:id/settings', authenticate, role('admin', 'superadmin'), controller.updateSettingsAdmin);
 router.patch('/admin/:id/featured-products', authenticate, role('admin', 'superadmin'), controller.updateFeaturedProductsAdmin);
 router.get('/admin/payouts', authenticate, role('admin', 'superadmin'), controller.listPayoutsAdmin);
 router.patch('/admin/payouts/:id', authenticate, role('admin', 'superadmin'), controller.processPayoutAdmin);

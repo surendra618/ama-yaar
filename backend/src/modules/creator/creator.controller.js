@@ -62,6 +62,11 @@ const updateStatusAdmin = asyncHandler(async (req, res) => {
   res.status(200).json(new ApiResponse(200, data, 'Creator status updated'));
 });
 
+const updateSettingsAdmin = asyncHandler(async (req, res) => {
+  const data = await service.updateCreatorSettingsAdmin(req.params.id, req.body);
+  res.status(200).json(new ApiResponse(200, data, 'Creator settings saved'));
+});
+
 const listPayoutsAdmin = asyncHandler(async (req, res) => {
   const data = await service.listPayoutsAdmin(req.query);
   res.status(200).json(new ApiResponse(200, data));
@@ -88,6 +93,7 @@ module.exports = {
   requestPayout,
   listAdmin,
   updateStatusAdmin,
+  updateSettingsAdmin,
   listPayoutsAdmin,
   processPayoutAdmin,
   updateFeaturedProductsAdmin,

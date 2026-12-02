@@ -33,6 +33,7 @@ import {
   setDefaultAddress,
 } from '../../account/accountSlice';
 import { fetchCart, resetCart, clearCart, closeDrawer, applyCoupon, removeCoupon } from '../../cart/cartSlice';
+import { useApplyCreatorPromo } from '../../cart/useApplyCreatorPromo';
 import { createOrder } from '../../orders/ordersSlice';
 import Loader from '../../../components/Loader';
 import AuthPopupModal from '../../../components/AuthPopupModal';
@@ -57,6 +58,7 @@ export default function CheckoutPage() {
   const [couponCodeInput, setCouponCodeInput] = useState('');
   const [activeCoupons, setActiveCoupons] = useState([]);
   const selectedAddr = addresses.find((a) => a._id === selectedAddressId) || addresses[0];
+  useApplyCreatorPromo();
 
   useEffect(() => {
     api

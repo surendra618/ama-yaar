@@ -25,6 +25,7 @@ import { fetchActiveCoupons } from '../../coupons/couponsSlice';
 import Loader from '../../../components/Loader';
 import AuthPopupModal from '../../../components/AuthPopupModal';
 import { getMediaUrl, getFallbackForName } from '../../../utils/mediaUrl';
+import { useApplyCreatorPromo } from '../useApplyCreatorPromo';
 
 export default function CartPage() {
   const navigate = useNavigate();
@@ -37,6 +38,7 @@ export default function CartPage() {
   const { isAuthenticated } = useSelector((state) => state.auth || {});
 
   const [couponInput, setCouponInput] = useState('');
+  useApplyCreatorPromo();
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [stockNotice, setStockNotice] = useState(null);
 

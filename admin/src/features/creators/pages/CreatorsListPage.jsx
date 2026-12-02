@@ -37,6 +37,8 @@ export default function CreatorsListPage() {
   // Selected Creator detail modal
   const [selectedCreator, setSelectedCreator] = useState(null);
   const [statusUpdating, setStatusUpdating] = useState(false);
+  const [settingsSaving, setSettingsSaving] = useState(false);
+  const [settingsSaved, setSettingsSaved] = useState(false);
   const [actionError, setActionError] = useState('');
 
   // Featured Products panel (inside creator modal)
@@ -52,6 +54,7 @@ export default function CreatorsListPage() {
     setFeaturedTab('view');
     setProductSearch('');
     setActionError('');
+    setSettingsSaved(false);
     // Seed pending from existing featuredProducts on creator
     setPendingFeatured(Array.isArray(c.featuredProducts) ? c.featuredProducts : []);
   };
@@ -134,6 +137,46 @@ export default function CreatorsListPage() {
       fetchPayouts();
     }
   }, [tab, statusFilter, search, page]);
+
+  const handleSaveSettings = async () => {
+    if (!selectedCreator) return;
+    const commissionRate = Number(selectedCreator.commissionRate);
+    const customerDiscountRate = Number(selectedCreator.customerDiscountRate);
+    if (!Number.isFinite(commissionRate) || commissionRate < 0 || commissionRate > 100) {
+      setActionError('Commission rate must be between 0 and 100.');
+      setSettingsSaved(false);
+      return;
+    }
+    if (!Number.isFinite(customerDiscountRate) || customerDiscountRate < 0 || customerDiscountRate > 100) {
+      setActionError('Customer discount must be between 0 and 100.');
+      setSettingsSaved(false);
+      return;
+    }
+
+    try {
+      setSettingsSaving(true);
+      setActionError('');
+      setSettingsSaved(false);
+      const res = await api.patch(`/creators/admin/${selectedCreator._id}/settings`, {
+        commissionRate,
+        customerDiscountRate,
+      });
+      const saved = res.data?.data;
+      if (saved) {
+        setSelectedCreator((prev) => ({
+          ...prev,
+          commissionRate: saved.commissionRate,
+          customerDiscountRate: saved.customerDiscountRate,
+        }));
+      }
+      setSettingsSaved(true);
+      fetchCreators();
+    } catch (err) {
+      setActionError(err.response?.data?.message || 'Failed to save creator settings.');
+    } finally {
+      setSettingsSaving(false);
+    }
+  };
 
   const handleUpdateStatus = async (id, newStatus, reason = '') => {
     try {
@@ -464,8 +507,11 @@ export default function CreatorsListPage() {
                 <label className="block text-[11px] font-bold text-slate-700 mb-1">Commission Rate (%)</label>
                 <input
                   type="number"
-                  value={selectedCreator.commissionRate || 10}
-                  onChange={(e) => setSelectedCreator({ ...selectedCreator, commissionRate: Number(e.target.value) })}
+                  value={selectedCreator.commissionRate ?? 10}
+                  onChange={(e) => {
+                    setSettingsSaved(false);
+                    setSelectedCreator({ ...selectedCreator, commissionRate: Number(e.target.value) });
+                  }}
                   className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-800"
                 />
               </div>
@@ -473,11 +519,29 @@ export default function CreatorsListPage() {
                 <label className="block text-[11px] font-bold text-slate-700 mb-1">Customer Discount (%)</label>
                 <input
                   type="number"
-                  value={selectedCreator.customerDiscountRate || 5}
-                  onChange={(e) => setSelectedCreator({ ...selectedCreator, customerDiscountRate: Number(e.target.value) })}
+                  value={selectedCreator.customerDiscountRate ?? 5}
+                  onChange={(e) => {
+                    setSettingsSaved(false);
+                    setSelectedCreator({ ...selectedCreator, customerDiscountRate: Number(e.target.value) });
+                  }}
                   className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-800"
                 />
               </div>
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-[10px] text-slate-400">
+                {selectedCreator.status === 'approved'
+                  ? 'Saving also updates this creator’s live coupon discount.'
+                  : 'Saved rates apply when this creator is approved.'}
+              </p>
+              <button
+                type="button"
+                disabled={settingsSaving}
+                onClick={handleSaveSettings}
+                className="shrink-0 rounded-xl bg-slate-900 hover:bg-black text-white px-4 py-2 text-xs font-bold uppercase tracking-wider transition disabled:opacity-50"
+              >
+                {settingsSaving ? 'Saving...' : settingsSaved ? 'Saved' : 'Save Settings'}
+              </button>
             </div>
 
             {/* Pinned Featured Drops */}

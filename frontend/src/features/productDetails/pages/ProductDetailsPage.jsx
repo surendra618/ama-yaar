@@ -52,6 +52,7 @@ import api from "../../../lib/axios";
 import { uploadMediaList } from "../../../lib/uploadMedia";
 import UploadProgress from "../../../components/UploadProgress";
 import { getMediaUrl } from "../../../utils/mediaUrl";
+import { CREATOR_PROMO_EVENT, promoSavings, readCreatorPromo } from "../../creators/creatorPromo";
 
 const PLACEHOLDER_GALLERY = [
   "https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?w=800&q=80",
@@ -67,6 +68,21 @@ export default function ProductDetailsPage() {
   const dispatch = useDispatch();
 
   const [policySettings, setPolicySettings] = useState(null);
+  const [creatorPromo, setCreatorPromo] = useState(null);
+
+  useEffect(() => {
+    const read = () => {
+      const stored = readCreatorPromo();
+      if (stored?.couponCode && stored.targetSlug === slug) {
+        setCreatorPromo(stored);
+      } else {
+        setCreatorPromo(null);
+      }
+    };
+    read();
+    window.addEventListener(CREATOR_PROMO_EVENT, read);
+    return () => window.removeEventListener(CREATOR_PROMO_EVENT, read);
+  }, [slug]);
 
   useEffect(() => {
     api
@@ -361,6 +377,8 @@ export default function ProductDetailsPage() {
     product?.mrp && Number(product.mrp) > activePrice
       ? Math.round(((Number(product.mrp) - activePrice) / Number(product.mrp)) * 100)
       : Number(product?.discount || 0);
+  const creatorDeal = promoSavings(activePrice, creatorPromo);
+  const shownPrice = creatorDeal.applies ? creatorDeal.pay : activePrice;
   const colorSpecificImages =
     activeColorObj && Array.isArray(activeColorObj.images) && activeColorObj.images.length > 0
       ? activeColorObj.images
@@ -792,19 +810,46 @@ export default function ProductDetailsPage() {
             {/* Price & MRP Row */}
             <div className="mt-2.5 flex items-baseline gap-2.5 flex-wrap">
               <span className="text-xl sm:text-2xl font-black text-neutral-900 tracking-tight">
-                ₹{activePrice.toLocaleString("en-IN")}
+                ₹{shownPrice.toLocaleString("en-IN")}
               </span>
-              {product.mrp && Number(product.mrp) > activePrice && (
+              {creatorDeal.applies && (
+                <span className="text-sm text-neutral-400 line-through font-normal">
+                  ₹{activePrice.toLocaleString("en-IN")}
+                </span>
+              )}
+              {!creatorDeal.applies && product.mrp && Number(product.mrp) > activePrice && (
                 <span className="text-sm text-neutral-400 line-through font-normal">
                   ₹{Number(product.mrp).toLocaleString("en-IN")}
                 </span>
               )}
-              {product.mrp && Number(product.mrp) > activePrice && (
-                <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-sm">
-                  {activeDiscount}% OFF
+              {creatorDeal.applies ? (
+                <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-sm">
+                  PROMO {creatorDeal.type === "fixed" ? `₹${creatorDeal.value}` : `${creatorDeal.value}%`} OFF
                 </span>
+              ) : (
+                product.mrp && Number(product.mrp) > activePrice && (
+                  <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-sm">
+                    {activeDiscount}% OFF
+                  </span>
+                )
               )}
             </div>
+
+            {creatorPromo && (
+              <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5">
+                <p className="text-[11px] font-black uppercase tracking-wider text-emerald-700">
+                  Promo code applied
+                </p>
+                <p className="mt-0.5 text-sm font-bold text-neutral-900">
+                  {creatorPromo.couponCode}
+                  {creatorDeal.applies
+                    ? ` · You save ₹${creatorDeal.save.toLocaleString("en-IN")}`
+                    : creatorDeal.minOrder
+                      ? ` · Unlocks on orders of ₹${Number(creatorDeal.minOrder).toLocaleString("en-IN")}+`
+                      : ""}
+                </p>
+              </div>
+            )}
 
             {/* Rating Stars & Customer Review Count (Flipkart Style) */}
             <div className="mt-2 flex items-center gap-2.5 flex-wrap">
@@ -1188,7 +1233,7 @@ export default function ProductDetailsPage() {
                   ) : (
                     <>
                       <Zap className="h-3.5 w-3.5 fill-amber-400 text-amber-400 group-hover:scale-110 transition-transform" />
-                      <span>BUY NOW — ₹{activePrice.toLocaleString("en-IN")}</span>
+                      <span>BUY NOW — ₹{shownPrice.toLocaleString("en-IN")}</span>
                     </>
                   )}
                 </button>

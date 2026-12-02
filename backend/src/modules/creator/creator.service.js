@@ -230,11 +230,21 @@ async function trackClick({ creatorCode, ip, userAgent, sourceUrl, targetUrl }) 
     $inc: { 'metrics.clicks': 1 },
   });
 
+  const coupon = await Coupon.findOne({ code: creator.couponCode, isActive: true })
+    .select('code discountType discountValue minOrderValue')
+    .lean();
+
+  const discountType = coupon?.discountType || 'percentage';
+  const discountValue = Number(coupon?.discountValue ?? creator.customerDiscountRate) || 0;
+
   return {
     creatorCode: creator.creatorCode,
     creatorName: creator.name,
-    couponCode: creator.couponCode,
-    discountRate: creator.customerDiscountRate,
+    couponCode: coupon?.code || creator.couponCode,
+    discountType,
+    discountValue,
+    discountRate: discountType === 'percentage' ? discountValue : creator.customerDiscountRate || 0,
+    minOrderValue: Number(coupon?.minOrderValue) || 0,
   };
 }
 
@@ -407,34 +417,83 @@ async function listCreatorsAdmin(query = {}) {
   };
 }
 
+function parsePercent(value, label) {
+  const rate = Number(value);
+  if (!Number.isFinite(rate) || rate < 0 || rate > 100) {
+    throw new ApiError(400, `${label} must be between 0 and 100`);
+  }
+  return rate;
+}
+
+async function syncCreatorCoupon(creator) {
+  if (!creator?.couponCode) return;
+
+  const discountValue = Number(creator.customerDiscountRate);
+  const safeDiscount = Number.isFinite(discountValue) ? discountValue : 5;
+  const existingCoupon = await Coupon.findOne({ code: creator.couponCode });
+
+  if (!existingCoupon) {
+    const now = new Date();
+    const nextYear = new Date();
+    nextYear.setFullYear(now.getFullYear() + 2);
+
+    await Coupon.create({
+      code: creator.couponCode,
+      description: `Official creator discount code for ${creator.name}`,
+      discountType: 'percentage',
+      discountValue: safeDiscount,
+      minOrderValue: 499,
+      startDate: now,
+      expiryDate: nextYear,
+      isActive: true,
+    }).catch((err) => console.warn('Creator coupon create notice:', err.message));
+    return;
+  }
+
+  existingCoupon.discountType = 'percentage';
+  existingCoupon.discountValue = safeDiscount;
+  existingCoupon.isActive = true;
+  await existingCoupon.save();
+}
+
+async function updateCreatorSettingsAdmin(id, { commissionRate, customerDiscountRate }) {
+  const creator = await Creator.findById(id);
+  if (!creator) throw new ApiError(404, 'Creator not found');
+
+  if (commissionRate === undefined && customerDiscountRate === undefined) {
+    throw new ApiError(400, 'Nothing to update');
+  }
+
+  if (commissionRate !== undefined) {
+    creator.commissionRate = parsePercent(commissionRate, 'Commission rate');
+  }
+  if (customerDiscountRate !== undefined) {
+    creator.customerDiscountRate = parsePercent(customerDiscountRate, 'Customer discount');
+  }
+
+  await creator.save();
+
+  if (creator.status === 'approved') {
+    await syncCreatorCoupon(creator);
+  }
+
+  return creator;
+}
+
 async function updateCreatorStatusAdmin(id, { status, rejectionReason, commissionRate, customerDiscountRate }) {
   const creator = await Creator.findById(id);
   if (!creator) throw new ApiError(404, 'Creator not found');
 
   creator.status = status || creator.status;
   if (rejectionReason !== undefined) creator.rejectionReason = rejectionReason;
-  if (commissionRate !== undefined) creator.commissionRate = Number(commissionRate);
-  if (customerDiscountRate !== undefined) creator.customerDiscountRate = Number(customerDiscountRate);
+  if (commissionRate !== undefined) creator.commissionRate = parsePercent(commissionRate, 'Commission rate');
+  if (customerDiscountRate !== undefined) {
+    creator.customerDiscountRate = parsePercent(customerDiscountRate, 'Customer discount');
+  }
 
-  // If approved, ensure coupon exists in store coupons
+  // If approved, create the audience coupon or update its discount to the saved rate.
   if (status === 'approved') {
-    const existingCoupon = await Coupon.findOne({ code: creator.couponCode });
-    if (!existingCoupon) {
-      const now = new Date();
-      const nextYear = new Date();
-      nextYear.setFullYear(now.getFullYear() + 2);
-
-      await Coupon.create({
-        code: creator.couponCode,
-        description: `Official creator discount code for ${creator.name}`,
-        discountType: 'percentage',
-        discountValue: creator.customerDiscountRate || 5,
-        minOrderValue: 499,
-        startDate: now,
-        expiryDate: nextYear,
-        isActive: true,
-      }).catch((err) => console.warn('Creator coupon create notice:', err.message));
-    }
+    await syncCreatorCoupon(creator);
   }
 
   await creator.save();
@@ -724,6 +783,7 @@ module.exports = {
   updateBankDetails,
   requestPayout,
   listCreatorsAdmin,
+  updateCreatorSettingsAdmin,
   updateCreatorStatusAdmin,
   listPayoutsAdmin,
   processPayoutAdmin,

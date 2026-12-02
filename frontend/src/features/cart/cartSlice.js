@@ -138,9 +138,15 @@ export const removeCartItem = createAsyncThunk(
 
 export const applyCoupon = createAsyncThunk(
   'cart/applyCoupon',
-  async (code, { rejectWithValue }) => {
+  async (codeOrPayload, { rejectWithValue }) => {
+    const code = typeof codeOrPayload === 'string' ? codeOrPayload : codeOrPayload?.code;
+    const silent = typeof codeOrPayload === 'object' && codeOrPayload?.silent;
     try {
-      const { data } = await api.post('/cart/coupon', { code });
+      const { data } = await api.post(
+        '/cart/coupon',
+        { code },
+        silent ? { skipErrorToast: true } : undefined
+      );
       return data.data;
     } catch (err) {
       return rejectWithValue(err.response?.data?.message || err.message);
