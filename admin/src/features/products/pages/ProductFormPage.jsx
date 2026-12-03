@@ -217,6 +217,62 @@ const emptyForm = {
   isActive: true,
 };
 
+function Shimmer({ className = '' }) {
+  return (
+    <div
+      className={`rounded-md bg-[linear-gradient(90deg,#e2e8f0_25%,#f8fafc_50%,#e2e8f0_75%)] bg-[length:200%_100%] [animation:ay-shimmer_1.15s_ease-in-out_infinite] ${className}`}
+    />
+  );
+}
+
+function ProductFormSkeleton() {
+  return (
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+      <style>{`@keyframes ay-shimmer { 0% { background-position: 100% 0; } 100% { background-position: -100% 0; } }`}</style>
+      <div className="space-y-4 lg:col-span-7">
+        <div className="flex items-center justify-between px-1">
+          <Shimmer className="h-3 w-36" />
+          <Shimmer className="h-3 w-28" />
+        </div>
+        <div className="space-y-4 rounded-lg border border-slate-200 bg-white p-4 shadow-xs">
+          <Shimmer className="h-4 w-48" />
+          <Shimmer className="h-3 w-32" />
+          <Shimmer className="h-10 w-full" />
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <Shimmer className="h-10" />
+            <Shimmer className="h-10" />
+            <Shimmer className="h-10" />
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Shimmer className="h-24" />
+            <Shimmer className="h-28" />
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <Shimmer className="h-10" />
+            <Shimmer className="h-10" />
+            <Shimmer className="h-10" />
+          </div>
+          <Shimmer className="h-10 w-full sm:w-2/3" />
+        </div>
+        {[0, 1, 2].map((row) => (
+          <div key={row} className="rounded-lg border border-slate-200 bg-white p-4 shadow-xs">
+            <Shimmer className="h-4 w-44" />
+          </div>
+        ))}
+      </div>
+      <div className="lg:col-span-5">
+        <div className="space-y-3 rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
+          <Shimmer className="h-8 w-full" />
+          <Shimmer className="aspect-[4/3] w-full" />
+          <Shimmer className="h-3 w-16" />
+          <Shimmer className="h-4 w-3/4" />
+          <Shimmer className="h-4 w-24" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 const FEATURE_SUGGESTIONS = [
   '100% Super Combed Terry Cotton',
   'Heavyweight 380 GSM Fabric',
@@ -236,6 +292,8 @@ export default function ProductFormPage() {
   const { categories, current, saving } = useSelector((state) => state.products);
 
   const [form, setForm] = useState(emptyForm);
+  const [hydrated, setHydrated] = useState(!isEdit);
+  const [loadError, setLoadError] = useState('');
   const [urlInput, setUrlInput] = useState('');
   const [featureInput, setFeatureInput] = useState('');
   const [uploading, setUploading] = useState(false);
@@ -293,14 +351,26 @@ export default function ProductFormPage() {
   };
 
   useEffect(() => {
+    setHydrated(!isEdit);
+    setLoadError('');
     dispatch(fetchCategoriesForSelect());
-    if (isEdit) dispatch(fetchProductById(id));
-    return () => dispatch(clearCurrentProduct());
+    if (!isEdit) return undefined;
+    let cancelled = false;
+    dispatch(fetchProductById(id)).then((result) => {
+      if (cancelled || result.meta.requestStatus !== 'rejected') return;
+      setLoadError(result.payload || 'Could not load this product.');
+    });
+    return () => {
+      cancelled = true;
+      dispatch(clearCurrentProduct());
+    };
   }, [dispatch, id, isEdit]);
 
   useEffect(() => {
-    if (isEdit && current) {
-      setForm({
+    if (!isEdit || !current) return;
+    const currentId = String(current._id || current.id || '');
+    if (currentId !== String(id)) return;
+    setForm({
         name: current.name || '',
         brand: current.brand || 'AMAYAAR',
         sku: current.sku || '',
@@ -349,8 +419,8 @@ export default function ProductFormPage() {
         isFeatured: !!current.isFeatured,
         isActive: current.isActive !== false,
       });
-    }
-  }, [isEdit, current]);
+    setHydrated(true);
+  }, [isEdit, current, id]);
 
   const handleChange = (e) => {
     const { name, type, value, checked } = e.target;
@@ -741,6 +811,8 @@ export default function ProductFormPage() {
   const mainImage = form.images[0]
     ? getMediaUrl(form.images[0])
     : null;
+  const loadedId = String(current?._id || current?.id || '');
+  const showShimmer = isEdit && !loadError && (!hydrated || loadedId !== String(id));
 
   return (
     <div className="mx-auto max-w-6xl space-y-5 pb-24">
@@ -754,6 +826,7 @@ export default function ProductFormPage() {
           <ArrowLeft className="h-4 w-4" /> Back to Products
         </button>
 
+        {!showShimmer && !loadError && (
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -772,6 +845,7 @@ export default function ProductFormPage() {
             {form.isActive ? 'Active Status' : 'Draft / Hidden'}
           </span>
         </div>
+        )}
       </div>
 
       <div className="border-b border-slate-200 pb-3">
@@ -786,6 +860,13 @@ export default function ProductFormPage() {
         </p>
       </div>
 
+      {loadError ? (
+        <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700">
+          {loadError}
+        </div>
+      ) : showShimmer ? (
+        <ProductFormSkeleton />
+      ) : (
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* FORM LEFT COLUMN */}
         <form onSubmit={handleSubmit} className="space-y-4 lg:col-span-7">
@@ -2960,6 +3041,7 @@ export default function ProductFormPage() {
           </div>
         </div>
       </div>
+      )}
 
       {/* FULL SCREEN CUSTOMER SIZING CHART PREVIEW MODAL */}
       <SizeChartPreviewModal

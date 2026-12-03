@@ -1265,27 +1265,20 @@ export default function ProductDetailsPage() {
                 )}
               </div>
               <div className="flex items-center gap-2 flex-wrap">
-                {(availableSizes.length > 0 ? availableSizes : ["M", "L", "XL"]).map((sz) => {
-                  const szStock = getAvailableStock(product, { size: sz, color: selectedColor });
-                  const szDisabled = szStock <= 0;
-                  return (
+                {(availableSizes.length > 0 ? availableSizes : ["M", "L", "XL"]).map((sz) => (
                     <button
                       key={sz}
                       type="button"
-                      disabled={szDisabled}
                       onClick={() => setSelectedSize(sz)}
                       className={`h-9 w-10 sm:h-10 sm:w-11 text-xs font-semibold flex items-center justify-center border transition-all cursor-pointer relative ${
                         selectedSize === sz
                           ? "border-neutral-800 bg-white text-neutral-950 font-bold shadow-xs"
-                          : szDisabled
-                          ? "border-neutral-200 bg-neutral-100 text-neutral-300 cursor-not-allowed line-through"
                           : "border-neutral-200 bg-white text-neutral-600 hover:border-neutral-400"
                       }`}
                     >
                       {sz}
                     </button>
-                  );
-                })}
+                ))}
               </div>
             </div>
 

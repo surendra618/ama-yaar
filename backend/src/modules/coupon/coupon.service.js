@@ -20,13 +20,36 @@ async function list(query = {}) {
   return Coupon.find(filter).sort({ createdAt: -1 });
 }
 
+function escapeRegex(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function creatorCouponPatterns(creators) {
+  const exact = new Set();
+  const patterns = [];
+  creators.forEach((creator) => {
+    const couponCode = String(creator.couponCode || '').trim().toUpperCase();
+    const creatorCode = String(creator.creatorCode || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+    if (couponCode) exact.add(couponCode);
+    if (creatorCode) patterns.push(new RegExp(`^AY${escapeRegex(creatorCode)}(\\d{4,6})?$`));
+  });
+  return { exact, patterns };
+}
+
+function isCreatorCoupon(code, { exact, patterns }) {
+  const value = String(code || '').trim().toUpperCase();
+  if (!value) return false;
+  if (exact.has(value)) return true;
+  return patterns.some((pattern) => pattern.test(value));
+}
+
 async function listPublicActive() {
-  const items = await list({ activeOnly: 'true' });
-  const codes = items.map((coupon) => coupon.code).filter(Boolean);
-  if (!codes.length) return items;
-  const creators = await Creator.find({ couponCode: { $in: codes } }).select('couponCode').lean();
-  const hidden = new Set(creators.map((creator) => creator.couponCode));
-  return items.filter((coupon) => !hidden.has(coupon.code));
+  const [items, creators] = await Promise.all([
+    list({ activeOnly: 'true' }),
+    Creator.find({}).select('couponCode creatorCode').lean(),
+  ]);
+  const rules = creatorCouponPatterns(creators);
+  return items.filter((coupon) => !isCreatorCoupon(coupon.code, rules));
 }
 
 async function getById(id) {

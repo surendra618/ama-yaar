@@ -305,27 +305,20 @@ export default function CustomerProductPreview({ open, product, categoryName, re
                   )}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  {sizes.map((size) => {
-                    const sizeStock = stockFor(product, size, selectedColor);
-                    const disabled = sizeStock <= 0;
-                    return (
+                  {sizes.map((size) => (
                       <button
                         key={size}
                         type="button"
-                        disabled={disabled}
                         onClick={() => setSelectedSize(size)}
                         className={`relative flex h-9 w-10 items-center justify-center border text-xs font-semibold sm:h-10 sm:w-11 ${
                           selectedSize === size
                             ? 'border-neutral-800 bg-white font-bold text-neutral-950'
-                            : disabled
-                              ? 'cursor-not-allowed border-neutral-200 bg-neutral-100 text-neutral-300 line-through'
-                              : 'border-neutral-200 bg-white text-neutral-600'
+                            : 'border-neutral-200 bg-white text-neutral-600'
                         }`}
                       >
                         {size}
                       </button>
-                    );
-                  })}
+                  ))}
                 </div>
               </div>
 

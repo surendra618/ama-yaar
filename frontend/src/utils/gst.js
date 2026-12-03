@@ -206,4 +206,13 @@ function calculateGst({
   };
 }
 
-export { calculateGst };
+function sellingPriceInclTax(summary = {}) {
+  const subtotal = Math.max(0, Number(summary.subtotal) || 0);
+  const inclusive = summary.gstInclusive === true || summary.inclusive === true;
+  const included = inclusive
+    ? Math.max(0, Number(summary.taxAdded) || 0)
+    : Math.max(0, Number(summary.taxAdded ?? summary.tax) || 0);
+  return Math.round(subtotal + included);
+}
+
+export { calculateGst, sellingPriceInclTax };

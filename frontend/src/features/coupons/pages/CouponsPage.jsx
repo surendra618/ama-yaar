@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Tag, Ticket, Copy, Check, Sparkles, Percent, Clock, AlertCircle } from 'lucide-react';
 import api from '../../../lib/axios';
+import { publicCoupons } from '../publicCoupons';
 import Loader from '../../../components/Loader';
 
 export default function CouponsPage() {
@@ -17,7 +18,7 @@ export default function CouponsPage() {
     try {
       const res = await api.get('/coupons/active');
       const list = res.data?.data || res.data || [];
-      setCoupons(Array.isArray(list) ? list : []);
+      setCoupons(publicCoupons(list));
     } catch (err) {
       console.error('Failed to load active coupons:', err);
     } finally {

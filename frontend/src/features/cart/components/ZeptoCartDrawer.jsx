@@ -32,6 +32,8 @@ import AuthPopupModal from '../../../components/AuthPopupModal';
 import { getMediaUrl, getFallbackForName } from '../../../utils/mediaUrl';
 import api from '../../../lib/axios';
 import { isCreatorPromoCode, setCreatorPromoActive } from '../../creators/creatorPromo';
+import { publicCoupons } from '../../coupons/publicCoupons';
+import { sellingPriceInclTax } from '../../../utils/gst';
 
 export default function ZeptoCartDrawer() {
   const dispatch = useDispatch();
@@ -64,7 +66,7 @@ export default function ZeptoCartDrawer() {
         .get('/coupons/active')
         .then((res) => {
           const list = res.data?.data || res.data || [];
-          setActiveCoupons(Array.isArray(list) ? list : []);
+          setActiveCoupons(publicCoupons(list));
         })
         .catch(() => {});
     }
@@ -512,20 +514,13 @@ export default function ZeptoCartDrawer() {
                 {showBillDetails && (
                   <div className="mt-3 pt-3 border-t border-neutral-100 space-y-2 text-xs">
                     <div className="flex justify-between text-neutral-600 font-medium">
-                      <span>Items MRP Total</span>
-                      <span>₹{summary.mrpTotal || summary.subtotal}</span>
+                      <span>Selling Price (incl. of all taxes)</span>
+                      <span>₹{sellingPriceInclTax(summary).toLocaleString('en-IN')}</span>
                     </div>
-
-                    {summary.productDiscount > 0 && (
-                      <div className="flex justify-between text-emerald-700 font-bold">
-                        <span>Catalog Discount</span>
-                        <span>-₹{summary.productDiscount}</span>
-                      </div>
-                    )}
 
                     {summary.couponDiscount > 0 && (
                       <div className="flex justify-between text-emerald-700 font-bold">
-                        <span>Coupon Savings ({coupon?.code})</span>
+                        <span>Discount on Selling Price{coupon?.code ? ` (${coupon.code})` : ''}</span>
                         <span>-₹{summary.couponDiscount}</span>
                       </div>
                     )}
@@ -539,11 +534,6 @@ export default function ZeptoCartDrawer() {
                           `₹${summary.deliveryCharge}`
                         )}
                       </span>
-                    </div>
-
-                    <div className="flex justify-between text-neutral-600 font-medium">
-                      <span>{summary.gstLabel || 'GST'}</span>
-                      <span>₹{summary.tax || 0}</span>
                     </div>
 
                     {summary.platformFee > 0 && (

@@ -25,6 +25,7 @@ import {
   Download,
 } from 'lucide-react';
 import api from '../../../lib/axios';
+import { publicCoupons } from '../../coupons/publicCoupons';
 import { INDIA_STATES_CITIES, ALL_INDIAN_STATES } from '../../../data/indiaLocations';
 import {
   fetchAddresses,
@@ -35,7 +36,7 @@ import {
 } from '../../account/accountSlice';
 import { fetchCart, resetCart, clearCart, closeDrawer, applyCoupon, removeCoupon } from '../../cart/cartSlice';
 import { isCreatorPromoCode, setCreatorPromoActive } from '../../creators/creatorPromo';
-import { calculateGst } from '../../../utils/gst';
+import { calculateGst, sellingPriceInclTax } from '../../../utils/gst';
 import { createOrder } from '../../orders/ordersSlice';
 import Loader from '../../../components/Loader';
 import AuthPopupModal from '../../../components/AuthPopupModal';
@@ -79,10 +80,6 @@ export default function CheckoutPage() {
       settings: summary.gstSettings,
     })
     : null;
-  const gstLabel = gstPreview
-    ? (gstPreview.inclusive ? 'GST included' : gstPreview.label)
-    : (summary.gstLabel || 'GST');
-  const gstTax = gstPreview ? gstPreview.tax : summary.tax;
   const payable = gstPreview
     ? Math.max(0, Math.round((Number(summary.total) || 0) - (Number(summary.taxAdded ?? summary.tax) || 0) + (Number(gstPreview.taxAdded) || 0)))
     : (Number(summary.total) || 0);
@@ -96,7 +93,7 @@ export default function CheckoutPage() {
       .get('/coupons/active')
       .then((res) => {
         const list = res.data?.data || res.data || [];
-        setActiveCoupons(Array.isArray(list) ? list : []);
+        setActiveCoupons(publicCoupons(list));
       })
       .catch(() => {});
   }, []);
@@ -1129,12 +1126,17 @@ export default function CheckoutPage() {
 
             <div className="space-y-2.5 text-xs text-neutral-600 font-semibold pt-3 border-t border-neutral-100">
               <div className="flex justify-between">
-                <span>Subtotal</span>
-                <span className="text-black font-bold">₹{summary.subtotal?.toLocaleString('en-IN')}</span>
+                <span>Selling Price (incl. of all taxes)</span>
+                <span className="text-black font-bold">₹{sellingPriceInclTax({
+                  subtotal: summary.subtotal,
+                  gstInclusive: gstPreview ? gstPreview.inclusive : summary.gstInclusive,
+                  taxAdded: gstPreview ? gstPreview.taxAdded : summary.taxAdded,
+                  tax: gstPreview ? gstPreview.tax : summary.tax,
+                }).toLocaleString('en-IN')}</span>
               </div>
               {summary.couponDiscount > 0 && (
                 <div className="flex justify-between text-emerald-600 font-extrabold">
-                  <span>Coupon Savings</span>
+                  <span>Discount on Selling Price</span>
                   <span>-₹{summary.couponDiscount?.toLocaleString('en-IN')}</span>
                 </div>
               )}
@@ -1142,28 +1144,6 @@ export default function CheckoutPage() {
                 <span>Delivery</span>
                 <span>{summary.deliveryCharge === 0 ? <strong className="text-emerald-600 font-black uppercase">FREE</strong> : `₹${summary.deliveryCharge}`}</span>
               </div>
-              <div className="flex justify-between">
-                <span>{gstLabel}</span>
-                <span>₹{(gstTax || 0).toLocaleString('en-IN')}</span>
-              </div>
-              {gstPreview?.cgst > 0 && !gstPreview.inclusive && (
-                <div className="flex justify-between text-neutral-500 text-xs">
-                  <span>CGST{gstPreview.cgstRate != null ? ` @ ${gstPreview.cgstRate}%` : ''}</span>
-                  <span>₹{gstPreview.cgst.toLocaleString('en-IN')}</span>
-                </div>
-              )}
-              {gstPreview?.sgst > 0 && !gstPreview.inclusive && (
-                <div className="flex justify-between text-neutral-500 text-xs">
-                  <span>SGST{gstPreview.sgstRate != null ? ` @ ${gstPreview.sgstRate}%` : ''}</span>
-                  <span>₹{gstPreview.sgst.toLocaleString('en-IN')}</span>
-                </div>
-              )}
-              {gstPreview?.igst > 0 && !gstPreview.inclusive && (
-                <div className="flex justify-between text-neutral-500 text-xs">
-                  <span>IGST{gstPreview.igstRate != null ? ` @ ${gstPreview.igstRate}%` : ''}</span>
-                  <span>₹{gstPreview.igst.toLocaleString('en-IN')}</span>
-                </div>
-              )}
               {summary.platformFee > 0 && (
                 <div className="flex justify-between">
                   <span>{summary.platformFeeLabel || 'Platform fee'}</span>

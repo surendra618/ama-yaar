@@ -1,5 +1,6 @@
 import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
 import api from '../../lib/axios';
+import { publicCoupons } from './publicCoupons';
 
 export const fetchActiveCoupons = createAsyncThunk(
   'coupons/fetchActive',
@@ -22,7 +23,7 @@ const couponsSlice = createSlice({
   reducers: {},
   extraReducers: (builder) => {
     builder.addCase(fetchActiveCoupons.fulfilled, (state, action) => {
-      state.coupons = action.payload || [];
+      state.coupons = publicCoupons(action.payload);
     });
   },
 });

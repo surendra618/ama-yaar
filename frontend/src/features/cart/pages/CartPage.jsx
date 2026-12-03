@@ -12,6 +12,7 @@ import {
   Plus,
   Minus,
 } from 'lucide-react';
+import { sellingPriceInclTax } from '../../../utils/gst';
 import {
   fetchCart,
   updateCartItem,
@@ -398,20 +399,13 @@ export default function CartPage() {
 
               <div className="space-y-3 text-xs text-neutral-600 font-semibold pb-4 border-b border-neutral-100">
                 <div className="flex justify-between">
-                  <span>Total MRP</span>
-                  <span className="text-black font-bold">₹{summary.mrpTotal?.toLocaleString('en-IN')}</span>
+                  <span>Selling Price (incl. of all taxes)</span>
+                  <span className="text-black font-bold">₹{sellingPriceInclTax(summary).toLocaleString('en-IN')}</span>
                 </div>
-
-                {summary.productDiscount > 0 && (
-                  <div className="flex justify-between text-emerald-600 font-bold">
-                    <span>Product Discount</span>
-                    <span>-₹{summary.productDiscount?.toLocaleString('en-IN')}</span>
-                  </div>
-                )}
 
                 {summary.couponDiscount > 0 && (
                   <div className="flex justify-between text-emerald-600 font-extrabold">
-                    <span>Coupon Savings</span>
+                    <span>Discount on Selling Price</span>
                     <span>-₹{summary.couponDiscount?.toLocaleString('en-IN')}</span>
                   </div>
                 )}
@@ -425,11 +419,6 @@ export default function CartPage() {
                       `₹${summary.deliveryCharge}`
                     )}
                   </span>
-                </div>
-
-                <div className="flex justify-between">
-                  <span>{summary.gstLabel || 'GST'}</span>
-                  <span>₹{summary.tax?.toLocaleString('en-IN')}</span>
                 </div>
 
                 {summary.platformFee > 0 && (
