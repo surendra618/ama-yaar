@@ -400,7 +400,7 @@ export default function ProductsListPage() {
                   : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
               }`}
             >
-              {uncategorizedOnly ? 'Showing Uncategorized Only' : 'Filter: Uncategorized'}
+              {uncategorizedOnly ? 'Showing Uncategorized Only' : 'Uncategorized'}
             </button>
           </div>
         </div>
