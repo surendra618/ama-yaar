@@ -17,6 +17,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import api from '../../../lib/axios';
+import toast from '../../../utils/toast';
 import ConfirmDialog from '../../../components/ConfirmDialog';
 
 export default function ActivityNotificationsPage() {
@@ -52,7 +53,7 @@ export default function ActivityNotificationsPage() {
       await api.patch('/notifications/all/read');
       setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to mark notifications as read');
+      toast.error(err.response?.data?.message || 'Failed to mark notifications as read');
     } finally {
       setActionLoading(false);
     }
@@ -80,7 +81,7 @@ export default function ActivityNotificationsPage() {
       }
       setToDelete(null);
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to delete notification');
+      toast.error(err.response?.data?.message || 'Failed to delete notification');
     } finally {
       setDeleting(false);
     }

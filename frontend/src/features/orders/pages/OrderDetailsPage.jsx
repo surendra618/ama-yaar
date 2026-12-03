@@ -305,6 +305,11 @@ export default function OrderDetailsPage() {
                       <p className="text-[11px] text-neutral-500 font-medium mt-1">
                         Qty: {item.quantity} × ₹{item.price?.toLocaleString('en-IN')}
                       </p>
+                      {item.returnStatus && (
+                        <p className="mt-1 inline-flex rounded-md border border-orange-200 bg-orange-50 px-2 py-0.5 text-[10px] font-black uppercase tracking-wide text-orange-800">
+                          {item.returnStatus === 'refunded' ? 'Returned' : item.returnStatus.replace(/_/g, ' ')}
+                        </p>
+                      )}
                     </div>
                   </div>
 

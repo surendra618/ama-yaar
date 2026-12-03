@@ -122,6 +122,7 @@ export default function CreatorDashboardPage() {
   const creator = data?.creator;
   const stats = data?.stats || {};
   const wallet = data?.wallet || {};
+  const minPayoutAmount = Number(data?.minPayoutAmount) > 0 ? Number(data.minPayoutAmount) : 500;
   const transactions = data?.transactions || [];
   const payouts = data?.payouts || [];
   const featuredProducts = data?.featuredProducts || [];
@@ -264,7 +265,7 @@ export default function CreatorDashboardPage() {
               </button>
               <button
                 onClick={() => setPayoutModalOpen(true)}
-                disabled={wallet.available < 500}
+                disabled={wallet.available < minPayoutAmount}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-white text-black px-4 py-2 text-xs font-semibold hover:bg-neutral-200 transition disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
               >
                 <Wallet className="h-3.5 w-3.5" /> Request Payout
@@ -464,7 +465,7 @@ export default function CreatorDashboardPage() {
         </div>
 
         {/* Performance Metric Cards */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-4">
           <div className="rounded-2xl border border-neutral-800 bg-neutral-900/40 p-5">
             <span className="text-[10px] font-black uppercase tracking-widest text-neutral-500 block">Total Clicks</span>
             <p className="text-2xl font-black text-white mt-1">{stats.clicks?.toLocaleString()}</p>
@@ -481,6 +482,10 @@ export default function CreatorDashboardPage() {
             <span className="text-[10px] font-black uppercase tracking-widest text-neutral-500 block">Conversion Rate</span>
             <p className="text-2xl font-black text-white mt-1">{stats.conversionRate}</p>
           </div>
+          <div className="rounded-2xl border border-neutral-800 bg-neutral-900/40 p-5">
+            <span className="text-[10px] font-black uppercase tracking-widest text-neutral-500 block">Total Coupon Applied</span>
+            <p className="text-2xl font-black text-white mt-1">{(stats.couponsApplied || 0).toLocaleString('en-IN')}</p>
+          </div>
         </div>
 
         {/* Wallet & Commission Ledger Breakdown */}
@@ -491,7 +496,8 @@ export default function CreatorDashboardPage() {
               <span className="text-[9px] font-bold uppercase px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300">Ready</span>
             </div>
             <p className="text-2xl font-black text-amber-400 mt-1">₹{(wallet.available || 0).toLocaleString('en-IN')}</p>
-            <p className="text-[10px] text-neutral-500 mt-1">Earned after delivery and the return window (Min ₹500)</p>
+            <p className="text-[11px] text-neutral-400 mt-2">Minimum payout ₹{minPayoutAmount.toLocaleString('en-IN')}</p>
+            <p className="text-[10px] text-neutral-500 mt-1">Earned after delivery and the return window. Minimum payout is ₹{minPayoutAmount.toLocaleString('en-IN')}.</p>
           </div>
 
           <div className="rounded-2xl border border-neutral-800 bg-neutral-900/40 p-5">
@@ -673,7 +679,7 @@ export default function CreatorDashboardPage() {
           <div className="max-w-md w-full rounded-3xl border border-neutral-800 bg-neutral-900 p-6 space-y-4">
             <h3 className="text-base font-black uppercase tracking-wide text-white">Request Payout</h3>
             <p className="text-xs text-neutral-400">
-              Available for withdrawal: <strong className="text-white font-black">₹{wallet.available}</strong> (Min ₹500)
+              Available for withdrawal: <strong className="text-white font-black">₹{wallet.available}</strong> (Minimum payout ₹{minPayoutAmount.toLocaleString('en-IN')})
             </p>
 
             {payoutMsg && (
@@ -685,7 +691,7 @@ export default function CreatorDashboardPage() {
                 <label className="block text-xs font-bold text-neutral-300 mb-1">Amount (₹) *</label>
                 <input
                   type="number"
-                  min="500"
+                  min={minPayoutAmount}
                   max={wallet.available}
                   required
                   value={payoutAmount}

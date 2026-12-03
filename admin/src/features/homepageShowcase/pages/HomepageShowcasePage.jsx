@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import toast from '../../../utils/toast';
 import { useSearchParams, useLocation } from 'react-router-dom';
 import {
   Shirt,
@@ -394,11 +395,11 @@ export default function HomepageShowcasePage() {
   const handleSaveReviewModal = (e) => {
     e.preventDefault();
     if (!editingReview.name?.trim()) {
-      alert('Please enter a customer name');
+      toast.error('Please enter a customer name');
       return;
     }
     if (!editingReview.text?.trim()) {
-      alert('Please enter review comment');
+      toast.error('Please enter review comment');
       return;
     }
 
@@ -459,7 +460,7 @@ export default function HomepageShowcasePage() {
         onUrlReceived(url);
       }
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to upload image. Please try again.');
+      toast.error(err.response?.data?.message || 'Failed to upload image. Please try again.');
     } finally {
       setUploadingField(null);
       setUploadPercent(0);
@@ -500,7 +501,7 @@ export default function HomepageShowcasePage() {
 
   const handleRemoveSlide = (index) => {
     if (noctaData.slides.length <= 1) {
-      alert('You must have at least 1 outfit slide.');
+      toast.error('You must have at least 1 outfit slide.');
       return;
     }
     setNoctaData((prev) => {

@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { fetchReels, createReel, deleteReel, updateReel } from '../reelsSlice';
 import api from '../../../lib/axios';
+import toast from '../../../utils/toast';
 import { uploadMedia } from '../../../lib/uploadMedia';
 import { fileDropProps } from '../../../lib/fileDrop';
 import getMediaUrl from '../../../utils/mediaUrl';
@@ -201,12 +202,12 @@ export default function ReelsListPage() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!formData.title || !formData.price) {
-      alert('Title and Price are required');
+      toast.error('Title and Price are required');
       return;
     }
 
     if (!videoFile && (!formData.video || !formData.video.trim())) {
-      alert('Please select a video file to upload or enter a video / Instagram Reel URL');
+      toast.error('Please select a video file to upload or enter a video / Instagram Reel URL');
       return;
     }
 
@@ -247,7 +248,7 @@ export default function ReelsListPage() {
       }
 
       if (!uploadedPoster) {
-        alert('Please select or upload a Poster Cover Image for the reel.');
+        toast.error('Please select or upload a Poster Cover Image for the reel.');
         setUploadingMedia(false);
         return;
       }
@@ -302,7 +303,7 @@ export default function ReelsListPage() {
       setSearchQuery1('');
       setSearchQuery2('');
     } catch (err) {
-      alert(err.message || 'Failed to save reel');
+      toast.error(err.message || 'Failed to save reel');
     } finally {
       setUploadingMedia(false);
     }

@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import api from '../../../lib/axios';
+import toast from '../../../utils/toast';
 import { getMediaUrl } from '../../../utils/mediaUrl';
 import ConfirmDialog from '../../../components/ConfirmDialog';
 import useSessionState from '../../../hooks/useSessionState';
@@ -77,7 +78,7 @@ export default function ReviewsListPage() {
         )
       );
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to update review status');
+      toast.error(err.response?.data?.message || 'Failed to update review status');
     } finally {
       setActionLoadingId(null);
     }
@@ -91,7 +92,7 @@ export default function ReviewsListPage() {
       setReviews((prev) => prev.filter((r) => r._id !== toDelete._id));
       setToDelete(null);
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to delete review');
+      toast.error(err.response?.data?.message || 'Failed to delete review');
     } finally {
       setDeleting(false);
     }

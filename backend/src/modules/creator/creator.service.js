@@ -201,7 +201,7 @@ async function applyCreator({ userId, payload }) {
           <p>Hi ${creator.name},</p>
           <p>Thanks for applying to the <strong>AMA-YAAR Creator Program</strong>. Our partnerships team is reviewing your profile and will notify you within 24–48 hours.</p>
           <p style="font-size:13px;color:#555;">Platform: <strong>${creator.primaryPlatform}</strong> &bull; Handle: <strong>${creator.instagram || creator.youtube || creator.otherSocial || 'N/A'}</strong></p>
-          <a href="${env.clientUrl || 'https://www.amayaar.in'}/creator/login" style="display:inline-block;margin-top:12px;padding:10px 18px;background:#111;color:#fff;text-decoration:none;border-radius:6px;font-size:13px;">Check Application Status</a>
+          <a href="${env.publicClientUrl}/creator/login" style="display:inline-block;margin-top:12px;padding:10px 18px;background:#111;color:#fff;text-decoration:none;border-radius:6px;font-size:13px;">Check Application Status</a>
         </div>
       `,
       text: `Hi ${creator.name}, we received your AMA-YAAR Creator Application and will review it within 24-48 hours.`,
@@ -282,6 +282,39 @@ async function trackClick({ creatorCode, ip, userAgent, sourceUrl, targetUrl }) 
   };
 }
 
+function escapeRegex(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+async function countCouponsApplied(creator) {
+  const creatorCode = String(creator?.creatorCode || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+  const currentCode = String(creator?.couponCode || '').trim().toUpperCase();
+  const matchers = [];
+  if (currentCode) matchers.push({ code: currentCode });
+  if (creatorCode) {
+    matchers.push({ code: new RegExp(`^AY${escapeRegex(creatorCode)}(\\d{4})?$`, 'i') });
+  }
+  if (!matchers.length) return 0;
+
+  const coupons = await Coupon.find({ $or: matchers }).select('code usedCount').lean();
+  if (!coupons.length) return 0;
+
+  const codes = [...new Set(coupons.map((coupon) => String(coupon.code || '').toUpperCase()).filter(Boolean))];
+  const ownedByOthers = codes.length
+    ? await Creator.find({
+      _id: { $ne: creator._id },
+      couponCode: { $in: codes },
+    }).distinct('couponCode')
+    : [];
+  const blocked = new Set(ownedByOthers.map((code) => String(code).toUpperCase()));
+
+  return coupons.reduce((total, coupon) => {
+    const code = String(coupon.code || '').toUpperCase();
+    if (!code || blocked.has(code)) return total;
+    return total + (Number(coupon.usedCount) || 0);
+  }, 0);
+}
+
 async function getCreatorDashboard(userId) {
   const creator = await Creator.findOne({ user: userId });
   if (!creator) {
@@ -324,6 +357,7 @@ async function getCreatorDashboard(userId) {
     .lean();
 
   const couponStatus = await getCreatorCouponStatus(current);
+  const couponsApplied = await countCouponsApplied(current);
   const productStats = await buildCreatorProductStats(current);
   const sellableProducts = getSellableProducts(current, productStats, catalog);
 
@@ -336,8 +370,10 @@ async function getCreatorDashboard(userId) {
       sales: current.metrics.sales || 0,
       commissionsEarned: current.metrics.commissionsEarned || 0,
       conversionRate: `${conversionRate}%`,
+      couponsApplied,
     },
     wallet: current.wallet,
+    minPayoutAmount: creatorMinPayout(current),
     transactions,
     payouts,
     featuredProducts,
@@ -373,8 +409,9 @@ async function requestPayout(userId, amount) {
   if (creator.status !== 'approved') throw new ApiError(403, 'Creator is not approved');
 
   const requestedAmount = Number(amount);
-  if (!requestedAmount || requestedAmount < 500) {
-    throw new ApiError(400, 'Minimum payout request amount is ₹500');
+  const minimumPayout = creatorMinPayout(creator);
+  if (!requestedAmount || requestedAmount < minimumPayout) {
+    throw new ApiError(400, `Minimum payout request amount is ₹${minimumPayout}`);
   }
 
   await releaseDueCommissions(creator._id);
@@ -482,11 +519,13 @@ async function listCreatorsAdmin(query = {}) {
 
   const pendingCouponRequests = await Creator.countDocuments({ couponRequestStatus: 'pending' });
   const pendingPayoutRequests = await countOpenPayoutRequests();
+  const latestPayoutRequest = pendingPayoutRequests ? await latestOpenPayoutRequest() : null;
 
   return {
     creators,
     pendingCouponRequests,
     pendingPayoutRequests,
+    latestPayoutRequest,
     pagination: {
       total,
       page: Number(page),
@@ -687,6 +726,19 @@ function parsePercent(value, label) {
   return rate;
 }
 
+function parsePayoutMinimum(value) {
+  const amount = Number(value);
+  if (!Number.isFinite(amount) || amount < 1) {
+    throw new ApiError(400, 'Minimum payout must be at least ₹1');
+  }
+  return Math.round(amount);
+}
+
+function creatorMinPayout(creator) {
+  const amount = Number(creator?.minPayoutAmount);
+  return Number.isFinite(amount) && amount >= 1 ? Math.round(amount) : 500;
+}
+
 function parseUses(value) {
   const uses = Number(value);
   if (!Number.isInteger(uses) || uses < 1 || uses > 100000) {
@@ -719,11 +771,16 @@ async function syncCreatorCoupon(creator, { updateUses = false } = {}) {
   await existingCoupon.save();
 }
 
-async function updateCreatorSettingsAdmin(id, { commissionRate, customerDiscountRate, couponUsageLimit }) {
+async function updateCreatorSettingsAdmin(id, { commissionRate, customerDiscountRate, couponUsageLimit, minPayoutAmount }) {
   const creator = await Creator.findById(id);
   if (!creator) throw new ApiError(404, 'Creator not found');
 
-  if (commissionRate === undefined && customerDiscountRate === undefined && couponUsageLimit === undefined) {
+  if (
+    commissionRate === undefined
+    && customerDiscountRate === undefined
+    && couponUsageLimit === undefined
+    && minPayoutAmount === undefined
+  ) {
     throw new ApiError(400, 'Nothing to update');
   }
 
@@ -735,6 +792,9 @@ async function updateCreatorSettingsAdmin(id, { commissionRate, customerDiscount
   }
   if (couponUsageLimit !== undefined) {
     creator.couponUsageLimit = parseUses(couponUsageLimit);
+  }
+  if (minPayoutAmount !== undefined) {
+    creator.minPayoutAmount = parsePayoutMinimum(minPayoutAmount);
   }
 
   await creator.save();
@@ -768,7 +828,7 @@ async function updateCreatorStatusAdmin(id, { status, rejectionReason, commissio
   await creator.save();
 
   // Notify Creator & Admin on status change
-  const clientBase = env.clientUrl || 'https://www.amayaar.in';
+  const clientBase = env.publicClientUrl;
   if (creator.email && status) {
     let subject = `AMA-YAAR Creator Application Update: ${status}`;
     let bodyHtml = `<p>Hi ${creator.name}, your creator application status is now <strong>${status}</strong>.</p>`;
@@ -836,6 +896,14 @@ function countOpenPayoutRequests() {
   return CreatorPayout.countDocuments({ status: { $in: OPEN_PAYOUT_STATUSES } });
 }
 
+function latestOpenPayoutRequest() {
+  return CreatorPayout.findOne({ status: { $in: OPEN_PAYOUT_STATUSES } })
+    .sort({ createdAt: -1 })
+    .populate('creator', 'name creatorCode')
+    .select('amount status createdAt creator')
+    .lean();
+}
+
 async function listPayoutsAdmin(query = {}) {
   const { status, page = 1, limit = 20 } = query;
   const filter = {};
@@ -843,6 +911,7 @@ async function listPayoutsAdmin(query = {}) {
 
   const total = await CreatorPayout.countDocuments(filter);
   const pendingPayoutRequests = await countOpenPayoutRequests();
+  const latestPayoutRequest = pendingPayoutRequests ? await latestOpenPayoutRequest() : null;
   const payouts = await CreatorPayout.find(filter)
     .populate('creator', 'name email phone creatorCode wallet')
     .sort({ createdAt: -1 })
@@ -853,6 +922,7 @@ async function listPayoutsAdmin(query = {}) {
   return {
     payouts,
     pendingPayoutRequests,
+    latestPayoutRequest,
     pagination: {
       total,
       page: Number(page),

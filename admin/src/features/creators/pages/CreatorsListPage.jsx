@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import api from '../../../lib/axios';
+import toast from '../../../utils/toast';
 import socket from '../../../lib/socket';
 import DataTable from '../../../components/DataTable';
 import Pagination from '../../../components/Pagination';
@@ -41,6 +42,7 @@ export default function CreatorsListPage() {
   const [couponReissuing, setCouponReissuing] = useState(false);
   const [pendingCouponRequests, setPendingCouponRequests] = useState(0);
   const [pendingPayoutRequests, setPendingPayoutRequests] = useState(0);
+  const [latestPayoutRequest, setLatestPayoutRequest] = useState(null);
   const [actionError, setActionError] = useState('');
 
   // Products this creator is allowed to sell
@@ -48,6 +50,7 @@ export default function CreatorsListPage() {
   const [productsLoading, setProductsLoading] = useState(false);
   const [productSearch, setProductSearch] = useState('');
   const [featuredSaving, setFeaturedSaving] = useState(false);
+  const [featuredSaved, setFeaturedSaved] = useState(false);
   const [pendingFeatured, setPendingFeatured] = useState([]);
   const [productStatMap, setProductStatMap] = useState({});
 
@@ -61,6 +64,7 @@ export default function CreatorsListPage() {
     setActionError('');
     setSettingsSaved(false);
     setPendingFeatured(Array.isArray(c.featuredProducts) ? c.featuredProducts : []);
+    setFeaturedSaved(false);
     fetchAllProducts();
     fetchProductStats(c._id);
   };
@@ -105,18 +109,25 @@ export default function CreatorsListPage() {
     if (!selectedCreator) return;
     try {
       setFeaturedSaving(true);
-      const ids = pendingFeatured.map((p) => p._id);
+      setFeaturedSaved(false);
+      setActionError('');
+      const ids = pendingFeatured
+        .map((p) => p?._id || p)
+        .filter(Boolean);
       await api.patch(`/creators/admin/${selectedCreator._id}/featured-products`, { productIds: ids });
       setSelectedCreator((prev) => ({ ...prev, featuredProducts: pendingFeatured }));
-      setFeaturedTab('view');
+      setFeaturedSaved(true);
+      fetchCreators();
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to save featured products');
+      setFeaturedSaved(false);
+      setActionError(err.response?.data?.message || 'Failed to save featured products');
     } finally {
       setFeaturedSaving(false);
     }
   };
 
   const togglePending = (product) => {
+    setFeaturedSaved(false);
     setPendingFeatured((prev) => {
       const exists = prev.some((p) => p._id === product._id);
       return exists ? prev.filter((p) => p._id !== product._id) : [...prev, product];
@@ -138,6 +149,7 @@ export default function CreatorsListPage() {
       setCreators(res.data?.data?.creators || []);
       setPendingCouponRequests(res.data?.data?.pendingCouponRequests || 0);
       setPendingPayoutRequests(res.data?.data?.pendingPayoutRequests || 0);
+      setLatestPayoutRequest(res.data?.data?.latestPayoutRequest || null);
       setPagination(res.data?.data?.pagination || { page: 1, limit: 15, total: 0, pages: 1 });
     } catch (err) {
       console.error('Failed to load creators:', err.message);
@@ -154,6 +166,7 @@ export default function CreatorsListPage() {
       });
       setPayouts(res.data?.data?.payouts || []);
       setPendingPayoutRequests(res.data?.data?.pendingPayoutRequests || 0);
+      setLatestPayoutRequest(res.data?.data?.latestPayoutRequest || null);
       setPagination(res.data?.data?.pagination || { page: 1, limit: 15, total: 0, pages: 1 });
     } catch (err) {
       console.error('Failed to load payouts:', err.message);
@@ -173,6 +186,11 @@ export default function CreatorsListPage() {
   useEffect(() => {
     const onPayout = (data) => {
       setPendingPayoutRequests(data?.pendingCount || 0);
+      setLatestPayoutRequest({
+        amount: data?.amount,
+        status: 'requested',
+        creator: { name: data?.name, creatorCode: data?.creatorCode },
+      });
       if (tab === 'payouts') fetchPayouts();
     };
     const openPayouts = () => setTab('payouts');
@@ -189,6 +207,7 @@ export default function CreatorsListPage() {
     const commissionRate = Number(selectedCreator.commissionRate);
     const customerDiscountRate = Number(selectedCreator.customerDiscountRate);
     const couponUsageLimit = Number(selectedCreator.couponUsageLimit);
+    const minPayoutAmount = Number(selectedCreator.minPayoutAmount ?? 500);
     if (!Number.isFinite(commissionRate) || commissionRate < 0 || commissionRate > 100) {
       setActionError('Commission rate must be between 0 and 100.');
       setSettingsSaved(false);
@@ -204,6 +223,11 @@ export default function CreatorsListPage() {
       setSettingsSaved(false);
       return;
     }
+    if (!Number.isFinite(minPayoutAmount) || minPayoutAmount < 1) {
+      setActionError('Minimum payout must be at least ₹1.');
+      setSettingsSaved(false);
+      return;
+    }
 
     try {
       setSettingsSaving(true);
@@ -213,6 +237,7 @@ export default function CreatorsListPage() {
         commissionRate,
         customerDiscountRate,
         couponUsageLimit,
+        minPayoutAmount,
       });
       const saved = res.data?.data;
       if (saved) {
@@ -221,6 +246,7 @@ export default function CreatorsListPage() {
           commissionRate: saved.commissionRate,
           customerDiscountRate: saved.customerDiscountRate,
           couponUsageLimit: saved.couponUsageLimit,
+          minPayoutAmount: saved.minPayoutAmount,
         }));
       }
       setSettingsSaved(true);
@@ -299,7 +325,7 @@ export default function CreatorsListPage() {
       setAdminNotes('');
       fetchPayouts();
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to process payout.');
+      toast.error(err.response?.data?.message || 'Failed to process payout.');
     } finally {
       setStatusUpdating(false);
     }
@@ -314,7 +340,7 @@ export default function CreatorsListPage() {
           <p className="text-xs text-slate-500 mt-0.5">
             Manage creator applications, commission rules, attributed conversions, and bank payouts.
           </p>
-          {(pendingCouponRequests > 0 || pendingPayoutRequests > 0) && (
+          {pendingCouponRequests > 0 && (
             <div className="mt-2 flex flex-wrap gap-2">
               {pendingCouponRequests > 0 && (
                 <button
@@ -325,20 +351,32 @@ export default function CreatorsListPage() {
                   {pendingCouponRequests} coupon request{pendingCouponRequests === 1 ? '' : 's'} waiting
                 </button>
               )}
-              {pendingPayoutRequests > 0 && (
-                <button
-                  type="button"
-                  onClick={() => { setTab('payouts'); setPage(1); }}
-                  className="inline-flex items-center rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-bold text-indigo-800"
-                >
-                  {pendingPayoutRequests} payout request{pendingPayoutRequests === 1 ? '' : 's'} waiting
-                </button>
-              )}
             </div>
           )}
         </div>
 
         {/* Tab Toggle */}
+        <div className="flex flex-col items-stretch gap-2 sm:items-end">
+          {pendingPayoutRequests > 0 && (
+            <button
+              type="button"
+              onClick={() => { setTab('payouts'); setPage(1); }}
+              className="flex items-center gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-left shadow-xs"
+            >
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-rose-600 text-white">
+                <Wallet className="h-4 w-4" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-[10px] font-black uppercase tracking-wide text-rose-700">
+                  Payout request
+                </span>
+                <span className="block text-xs font-semibold text-rose-950">
+                  {latestPayoutRequest?.creator?.name || 'A creator'} requested ₹{Number(latestPayoutRequest?.amount || 0).toLocaleString('en-IN')}
+                  {pendingPayoutRequests > 1 ? ` · ${pendingPayoutRequests} waiting` : ''}
+                </span>
+              </span>
+            </button>
+          )}
         <div className="flex items-center rounded-xl bg-slate-100 p-1 border border-slate-200/80">
           <button
             onClick={() => { setTab('creators'); setPage(1); }}
@@ -361,6 +399,7 @@ export default function CreatorsListPage() {
               </span>
             )}
           </button>
+        </div>
         </div>
       </div>
 
@@ -652,7 +691,7 @@ export default function CreatorsListPage() {
             )}
 
             {/* Commission Settings Inputs */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-slate-100">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2 border-t border-slate-100">
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 mb-1">Commission Rate (%)</label>
                 <input
@@ -693,12 +732,26 @@ export default function CreatorsListPage() {
                   className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-800"
                 />
               </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">Minimum payout (₹)</label>
+                <input
+                  type="number"
+                  min="1"
+                  step="1"
+                  value={selectedCreator.minPayoutAmount ?? 500}
+                  onChange={(e) => {
+                    setSettingsSaved(false);
+                    setSelectedCreator({ ...selectedCreator, minPayoutAmount: Number(e.target.value) });
+                  }}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-800"
+                />
+              </div>
             </div>
             <div className="flex items-center justify-between gap-3">
               <p className="text-[10px] text-slate-400">
                 {selectedCreator.status === 'approved'
-                  ? 'Saving updates the live coupon discount and how many times it can be used. Approving a request creates a new code with these uses.'
-                  : 'Saved rates and uses apply when this creator is approved. The first coupon starts with these uses.'}
+                  ? 'Update saves commission, discount, coupon uses, and the minimum payout this creator sees.'
+                  : 'Update saves these rates. They apply when this creator is approved.'}
               </p>
               <button
                 type="button"
@@ -706,7 +759,7 @@ export default function CreatorsListPage() {
                 onClick={handleSaveSettings}
                 className="shrink-0 rounded-xl bg-slate-900 hover:bg-black text-white px-4 py-2 text-xs font-bold uppercase tracking-wider transition disabled:opacity-50"
               >
-                {settingsSaving ? 'Saving...' : settingsSaved ? 'Saved' : 'Save Settings'}
+                {settingsSaving ? 'Updating...' : settingsSaved ? 'Updated' : 'Update'}
               </button>
             </div>
 
@@ -722,17 +775,9 @@ export default function CreatorsListPage() {
                     Check a product to assign it. Uncheck to remove it. Each product keeps its own sales record.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  disabled={featuredSaving}
-                  onClick={async () => {
-                    await handleSaveFeatured();
-                    fetchCreators();
-                  }}
-                  className="shrink-0 rounded-lg bg-slate-900 hover:bg-black text-white px-3 py-1.5 text-[11px] font-bold transition disabled:opacity-50"
-                >
-                  {featuredSaving ? 'Saving...' : 'Save products'}
-                </button>
+                <span className="shrink-0 text-[11px] font-bold text-slate-500">
+                  {featuredSaved ? 'Saved' : `${pendingFeatured.length} selected`}
+                </span>
               </div>
 
               <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
@@ -753,6 +798,7 @@ export default function CreatorsListPage() {
                       const visible = allProducts.filter((p) => !productSearch || p.name?.toLowerCase().includes(productSearch.toLowerCase()));
                       const visibleIds = new Set(visible.map((p) => p._id));
                       const allChecked = visible.length > 0 && visible.every((p) => pendingFeatured.some((item) => item._id === p._id));
+                      setFeaturedSaved(false);
                       if (allChecked) {
                         setPendingFeatured((prev) => prev.filter((p) => !visibleIds.has(p._id)));
                       } else {
@@ -804,6 +850,21 @@ export default function CreatorsListPage() {
                         );
                       })
                   )}
+                </div>
+                <div className="flex items-center justify-between gap-3 pt-1">
+                  <p className="text-[10px] text-slate-400">
+                    {featuredSaved
+                      ? 'Assigned products saved for this creator.'
+                      : 'Select products, then save to assign them.'}
+                  </p>
+                  <button
+                    type="button"
+                    disabled={featuredSaving}
+                    onClick={handleSaveFeatured}
+                    className="shrink-0 rounded-xl bg-slate-900 hover:bg-black text-white px-4 py-2 text-xs font-bold uppercase tracking-wider transition disabled:opacity-50"
+                  >
+                    {featuredSaving ? 'Saving...' : featuredSaved ? 'Saved' : 'Save products'}
+                  </button>
                 </div>
               </div>
             </div>

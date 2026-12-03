@@ -46,6 +46,7 @@ const creatorSchema = new mongoose.Schema(
     commissionRate: { type: Number, default: 10 }, // percentage, e.g. 10%
     customerDiscountRate: { type: Number, default: 10 }, // discount given to their buyers, e.g. 10%
     couponUsageLimit: { type: Number, default: 10, min: 1 }, // uses on each issued creator coupon
+    minPayoutAmount: { type: Number, default: 500, min: 1 },
     couponRequestStatus: { type: String, enum: ['none', 'pending'], default: 'none' },
     couponRequestReason: { type: String, default: '' },
     couponRequestedAt: { type: Date },

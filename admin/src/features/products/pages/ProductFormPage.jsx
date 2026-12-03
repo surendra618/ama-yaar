@@ -34,6 +34,7 @@ import { uploadMedia, uploadMediaList } from '../../../lib/uploadMedia';
 import UploadProgress from '../../../components/UploadProgress';
 import { fileDropProps, isImageFile } from '../../../lib/fileDrop';
 import getMediaUrl from '../../../utils/mediaUrl';
+import toast from '../../../utils/toast';
 import SizeChartPreviewModal from '../components/SizeChartPreviewModal';
 import CustomerProductPreview from '../components/CustomerProductPreview';
 
@@ -60,11 +61,30 @@ async function compressImageFile(file) {
   }
 }
 
-function uploadFailureMessage(err, fallback = 'Failed to upload image. Please try again.') {
-  if (!err.response) {
-    return 'Could not reach the server. Large photos can drop the connection before the upload finishes.';
+function notifyIfLocal(err, fallback) {
+  if (err?.isAxiosError || err?.response || err?.config) return;
+  toast.error(err?.message || fallback);
+}
+
+async function storeImageUrl(url) {
+  const value = String(url || '').trim();
+  if (!value.startsWith('data:')) return value;
+  const response = await fetch(value);
+  const blob = await response.blob();
+  const file = new File([blob], 'product-image.jpg', { type: blob.type || 'image/jpeg' });
+  const prepared = await compressImageFile(file);
+  const uploaded = await uploadMedia(prepared);
+  if (!uploaded) throw new Error('Image upload did not return a URL');
+  return uploaded;
+}
+
+async function storeImageList(urls) {
+  const stored = [];
+  for (const url of urls || []) {
+    if (!url) continue;
+    stored.push(await storeImageUrl(url));
   }
-  return err.response?.data?.message || fallback;
+  return stored;
 }
 
 const emptyForm = {
@@ -119,15 +139,13 @@ export default function ProductFormPage() {
   const isEdit = Boolean(id);
   const navigate = useNavigate();
   const dispatch = useDispatch();
-  const { categories, current, saving, error } = useSelector((state) => state.products);
+  const { categories, current, saving } = useSelector((state) => state.products);
 
   const [form, setForm] = useState(emptyForm);
   const [urlInput, setUrlInput] = useState('');
   const [featureInput, setFeatureInput] = useState('');
   const [uploading, setUploading] = useState(false);
   const [uploadPercent, setUploadPercent] = useState(0);
-  const [uploadError, setUploadError] = useState('');
-  const [saveNotice, setSaveNotice] = useState('');
   const [previewTab, setPreviewTab] = useState('card'); // 'card' | 'details' | 'sizeChart'
   const [storefrontActiveTab, setStorefrontActiveTab] = useState('description'); // 'description' | 'details' | 'exchange'
   const [isSizeModalPreviewOpen, setIsSizeModalPreviewOpen] = useState(false);
@@ -249,7 +267,6 @@ export default function ProductFormPage() {
     e.target.value = '';
     setUploading(true);
     setUploadPercent(0);
-    setUploadError('');
 
     try {
       const prepared = [];
@@ -262,7 +279,7 @@ export default function ProductFormPage() {
         setForm((f) => ({ ...f, images: [...f.images, ...uploadedUrls] }));
       }
     } catch (err) {
-      setUploadError(uploadFailureMessage(err));
+      notifyIfLocal(err, 'Failed to upload image. Please try again.');
     } finally {
       setUploading(false);
       setUploadPercent(0);
@@ -378,7 +395,6 @@ export default function ProductFormPage() {
     if (!file || !file.type.startsWith('image/')) return;
     setUploading(true);
     setUploadPercent(0);
-    setUploadError('');
     try {
       const prepared = await compressImageFile(file);
       const url = await uploadMedia(prepared, { onProgress: setUploadPercent });
@@ -386,7 +402,7 @@ export default function ProductFormPage() {
         setForm((f) => ({ ...f, sizeChartImage: url, sizeChartType: 'image' }));
       }
     } catch (err) {
-      setUploadError(uploadFailureMessage(err, 'Failed to upload size chart image.'));
+      notifyIfLocal(err, 'Failed to upload size chart image.');
     } finally {
       setUploading(false);
       setUploadPercent(0);
@@ -398,14 +414,13 @@ export default function ProductFormPage() {
     if (!file || file.type !== 'application/pdf') return;
     setUploading(true);
     setUploadPercent(0);
-    setUploadError('');
     try {
       const url = await uploadMedia(file, { fieldName: 'file', onProgress: setUploadPercent });
       if (url) {
         setForm((f) => ({ ...f, sizeChartPdf: url }));
       }
     } catch (err) {
-      setUploadError(err.response?.data?.message || 'Failed to upload sizing chart PDF.');
+      notifyIfLocal(err, 'Failed to upload sizing chart PDF.');
     } finally {
       setUploading(false);
       setUploadPercent(0);
@@ -449,12 +464,36 @@ export default function ProductFormPage() {
     }
 
     if (!currentImages.length) {
-      setUploadError('Please upload at least one product image.');
+      toast.error('Please upload at least one product image.');
       return;
     }
-    if (currentImages.some((url) => String(url).startsWith('data:'))) {
-      setUploadError('One image was not stored. Remove it and upload it again before saving.');
-      return;
+
+    const needsStore = currentImages.some((url) => String(url).startsWith('data:'))
+      || (form.colorOptions || []).some((color) => (color.images || []).some((url) => String(url).startsWith('data:')))
+      || String(form.sizeChartImage || '').startsWith('data:');
+    if (needsStore) {
+      setUploading(true);
+      setUploadPercent(0);
+      try {
+        currentImages = await storeImageList(currentImages);
+        const colorOptions = [];
+        for (const color of form.colorOptions || []) {
+          colorOptions.push({
+            ...color,
+            images: await storeImageList(color.images),
+          });
+        }
+        const sizeChartImage = await storeImageUrl(form.sizeChartImage || '');
+        setForm((f) => ({ ...f, images: currentImages, colorOptions, sizeChartImage }));
+        form.colorOptions = colorOptions;
+        form.sizeChartImage = sizeChartImage;
+      } catch (err) {
+        notifyIfLocal(err, 'One image could not be stored. Remove it and upload it again.');
+        return;
+      } finally {
+        setUploading(false);
+        setUploadPercent(0);
+      }
     }
 
     const cleanFeatures = form.keyFeatures.filter((f) => f && f.trim());
@@ -510,15 +549,11 @@ export default function ProductFormPage() {
       images: currentImages.filter(Boolean),
     };
 
-    setSaveNotice('');
     const action = isEdit ? updateProduct({ id, payload }) : createProduct(payload);
     const result = await dispatch(action);
     if (result.error) return;
-    if (isEdit) {
-      setSaveNotice('Product updated');
-      return;
-    }
-    navigate('/products');
+    toast.success(isEdit ? 'Product updated' : 'Product created');
+    if (!isEdit) navigate('/products');
   };
 
   const discountPercent =
@@ -573,15 +608,6 @@ export default function ProductFormPage() {
             : 'Fill in all details to publish a complete product catalog entry'}
         </p>
       </div>
-
-      {(error || uploadError) && (
-        <div className="rounded-md border border-rose-200 bg-rose-50 p-3.5 text-xs font-semibold text-rose-700 flex items-center justify-between shadow-xs">
-          <span>{error || uploadError}</span>
-          <button onClick={() => setUploadError('')} className="p-1 hover:opacity-75">
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-      )}
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
         {/* FORM LEFT COLUMN */}
@@ -1126,7 +1152,6 @@ export default function ProductFormPage() {
                               if (!files.length) return;
                               setUploading(true);
                               setUploadPercent(0);
-                              setUploadError('');
                               try {
                                 const prepared = [];
                                 for (const original of files) {
@@ -1146,7 +1171,7 @@ export default function ProductFormPage() {
                                   });
                                 }
                               } catch (err) {
-                                setUploadError(uploadFailureMessage(err, 'Failed to upload colour image.'));
+                                notifyIfLocal(err, 'Failed to upload colour image.');
                               } finally {
                                 setUploading(false);
                                 setUploadPercent(0);
@@ -2210,7 +2235,7 @@ export default function ProductFormPage() {
                   {...fileDropProps(handleFileUpload, {
                     accept: 'image/*',
                     disabled: uploading,
-                    onReject: () => setUploadError('Please drop an image file (PNG, JPG, WEBP).'),
+                    onReject: () => toast.error('Please drop an image file (PNG, JPG, WEBP).'),
                   })}
                 >
                   <input type="file" accept="image/*" multiple onChange={handleFileUpload} className="hidden" />
@@ -2326,45 +2351,46 @@ export default function ProductFormPage() {
           </button>
 
           {!collapsed.visibility && (
-            <div className="p-5 flex flex-wrap gap-4">
-              <label className="flex items-center gap-2 rounded-md border border-slate-200 bg-slate-50 p-2.5 cursor-pointer hover:bg-slate-100/60 transition flex-1">
-                <input
-                  type="checkbox"
-                  name="isFeatured"
-                  checked={form.isFeatured}
-                  onChange={handleChange}
-                  className="h-4 w-4 rounded border-slate-300 text-black focus:ring-black"
-                />
+            <div className="p-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
                 <div>
                   <span className="block text-xs font-bold text-slate-900">Featured Product</span>
-                  <span className="block text-[10px] text-slate-500">Show on homepage featured collection</span>
+                  <span className="block text-[11px] text-slate-500">Show on homepage featured collection</span>
                 </div>
-              </label>
+                <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                  <input
+                    type="checkbox"
+                    name="isFeatured"
+                    checked={form.isFeatured}
+                    onChange={handleChange}
+                    className="sr-only peer"
+                  />
+                  <div className="w-11 h-6 bg-slate-300 peer-focus:outline-hidden rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
+                </label>
+              </div>
 
-              <label className="flex items-center gap-2 rounded-md border border-slate-200 bg-slate-50 p-2.5 cursor-pointer hover:bg-slate-100/60 transition flex-1">
-                <input
-                  type="checkbox"
-                  name="isActive"
-                  checked={form.isActive}
-                  onChange={handleChange}
-                  className="h-4 w-4 rounded border-slate-300 text-black focus:ring-black"
-                />
+              <div className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
                 <div>
                   <span className="block text-xs font-bold text-slate-900">Active Status</span>
-                  <span className="block text-[10px] text-slate-500">Visible for customers to buy</span>
+                  <span className="block text-[11px] text-slate-500">Visible for customers to buy</span>
                 </div>
-              </label>
+                <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                  <input
+                    type="checkbox"
+                    name="isActive"
+                    checked={form.isActive}
+                    onChange={handleChange}
+                    className="sr-only peer"
+                  />
+                  <div className="w-11 h-6 bg-slate-300 peer-focus:outline-hidden rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
+                </label>
+              </div>
             </div>
           )}
         </div>
 
           <div className="fixed bottom-0 left-0 right-0 z-30 bg-transparent px-4 py-3 md:left-64 sm:px-6">
             <div className="mx-auto flex max-w-6xl items-center justify-end gap-2.5">
-              {saveNotice && (
-                <span className="mr-auto inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
-                  <Check className="h-3.5 w-3.5" /> {saveNotice}
-                </span>
-              )}
               <button
                 type="button"
                 onClick={() => navigate('/products')}

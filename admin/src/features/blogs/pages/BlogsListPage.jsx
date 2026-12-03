@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { fetchBlogs, createBlog, deleteBlog, updateBlog } from '../blogsSlice';
 import { uploadMedia } from '../../../lib/uploadMedia';
+import toast from '../../../utils/toast';
 import getMediaUrl from '../../../utils/mediaUrl';
 
 const CATEGORY_OPTIONS = [
@@ -110,7 +111,7 @@ export default function BlogsListPage() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!formData.title || !formData.excerpt) {
-      alert('Title and Excerpt are required');
+      toast.error('Title and Excerpt are required');
       return;
     }
 
@@ -124,7 +125,7 @@ export default function BlogsListPage() {
       }
 
       if (!uploadedImage) {
-        alert('Please upload a cover image or enter an image URL.');
+        toast.error('Please upload a cover image or enter an image URL.');
         setUploadingImage(false);
         return;
       }
@@ -143,7 +144,7 @@ export default function BlogsListPage() {
       setModalOpen(false);
       setEditingBlogId(null);
     } catch (err) {
-      alert(err.message || 'Failed to save blog article');
+      toast.error(err.message || 'Failed to save blog article');
     } finally {
       setUploadingImage(false);
     }

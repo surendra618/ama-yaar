@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { fetchEditorialLooks, createEditorialLook, updateEditorialLook, deleteEditorialLook } from '../editorialLooksSlice';
 import { uploadMedia } from '../../../lib/uploadMedia';
+import toast from '../../../utils/toast';
 import { fileDropProps } from '../../../lib/fileDrop';
 import resolveMediaUrl from '../../../utils/mediaUrl';
 
@@ -119,7 +120,7 @@ export default function EditorialLooksListPage() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!formData.title) {
-      alert('Please enter a Title');
+      toast.error('Please enter a Title');
       return;
     }
 
@@ -133,7 +134,7 @@ export default function EditorialLooksListPage() {
       }
 
       if (!uploadedImage) {
-        alert('Please upload a Look Image or provide an Image URL.');
+        toast.error('Please upload a Look Image or provide an Image URL.');
         setUploadingMedia(false);
         return;
       }
@@ -152,7 +153,7 @@ export default function EditorialLooksListPage() {
       setModalOpen(false);
       setEditingLookId(null);
     } catch (err) {
-      alert(err.message || 'Failed to save look');
+      toast.error(err.message || 'Failed to save look');
     } finally {
       setUploadingMedia(false);
     }

@@ -17,7 +17,6 @@ import {
   Percent,
   CreditCard,
   FolderTree,
-  Activity,
   Zap,
   CheckCircle2,
   MapPin,
@@ -264,7 +263,7 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        {/* Live Store Status & Architecture */}
+        {/* Live Store Status & Architecture
         <div className="rounded-md bg-white p-5 shadow-sm lg:col-span-2">
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
             <div className="flex items-center gap-2">
@@ -297,6 +296,7 @@ export default function DashboardPage() {
             </div>
           </div>
         </div>
+        */}
       </div>
 
       {/* 6. Quick Management Shortcuts */}
