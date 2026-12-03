@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import {
@@ -30,7 +30,7 @@ import {
   updateProduct,
   clearCurrentProduct,
 } from '../productsSlice';
-import { uploadMedia, uploadMediaList } from '../../../lib/uploadMedia';
+import { uploadMedia } from '../../../lib/uploadMedia';
 import UploadProgress from '../../../components/UploadProgress';
 import { fileDropProps, isImageFile } from '../../../lib/fileDrop';
 import getMediaUrl from '../../../utils/mediaUrl';
@@ -38,8 +38,64 @@ import toast from '../../../utils/toast';
 import SizeChartPreviewModal from '../components/SizeChartPreviewModal';
 import CustomerProductPreview from '../components/CustomerProductPreview';
 
+const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
+
+function fileLabel(file) {
+  const name = String(file?.name || '').trim();
+  return name || 'This file';
+}
+
+function sizeLabel(bytes) {
+  const mb = bytes / (1024 * 1024);
+  if (!Number.isFinite(mb) || mb <= 0) return '0MB';
+  return mb >= 10 ? `${Math.round(mb)}MB` : `${mb.toFixed(1)}MB`;
+}
+
+function toastIssues(issues) {
+  const unique = [...new Set(issues.filter(Boolean))];
+  if (!unique.length) return;
+  if (unique.length === 1) {
+    toast.error(unique[0]);
+    return;
+  }
+  const listed = unique.slice(0, 3).join(' ');
+  const hidden = unique.length - 3;
+  toast.error(hidden > 0 ? `${listed} ${hidden} more file${hidden === 1 ? '' : 's'} could not be used.` : listed);
+}
+
+function uploadErrorMessage(err, name) {
+  const status = err?.response?.status;
+  const serverMessage = err?.response?.data?.message;
+  if (!err?.response) {
+    if (err?.code === 'ECONNABORTED' || /timeout/i.test(err?.message || '')) {
+      return `The upload of "${name}" timed out. Try that file again.`;
+    }
+    return `Could not reach the server while uploading "${name}". Check your connection and try again.`;
+  }
+  if (status === 413 || /too large|file size|50\s?mb/i.test(serverMessage || '')) {
+    return `"${name}" is over the 50MB limit.`;
+  }
+  if (status === 401) {
+    return 'Your session expired. Sign in again, then upload the file.';
+  }
+  if (serverMessage) return `"${name}": ${serverMessage}`;
+  return `Could not upload "${name}".`;
+}
+
+function imageUrlError(value, existing = []) {
+  if (!value) return 'Paste an image link first.';
+  if (value.startsWith('data:')) {
+    return 'Pasted image data is too large to save. Upload the photo as a file instead.';
+  }
+  if (!/^https?:\/\//i.test(value)) {
+    return 'Use a full image link that starts with http:// or https://.';
+  }
+  if (existing.includes(value)) return 'That image is already on this product.';
+  return '';
+}
+
 async function compressImageFile(file) {
-  if (!file.type.startsWith('image/') || file.type === 'image/gif') return file;
+  if (file?.type === 'image/gif') return { file, resized: false };
   try {
     const bitmap = await createImageBitmap(file);
     const maxEdge = 1600;
@@ -53,28 +109,66 @@ async function compressImageFile(file) {
     ctx.drawImage(bitmap, 0, 0, width, height);
     bitmap.close?.();
     const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.82));
-    if (!blob) return file;
+    if (!blob) return { file, resized: false };
     const name = (file.name || 'photo').replace(/\.\w+$/, '') + '.jpg';
-    return new File([blob], name, { type: 'image/jpeg' });
+    return { file: new File([blob], name, { type: 'image/jpeg' }), resized: true };
   } catch {
-    return file;
+    return { file, resized: false };
   }
 }
 
-function notifyIfLocal(err, fallback) {
-  if (err?.isAxiosError || err?.response || err?.config) return;
-  toast.error(err?.message || fallback);
+async function prepareImageUpload(file) {
+  const name = fileLabel(file);
+  if (!isImageFile(file)) {
+    return { error: `"${name}" is not an image. Use JPG, PNG, WEBP, GIF, or HEIC.` };
+  }
+  if (!file.size) return { error: `"${name}" is empty.` };
+  if (file.type === 'image/gif') {
+    if (file.size > MAX_UPLOAD_BYTES) {
+      return { error: `"${name}" is ${sizeLabel(file.size)}. GIFs are not resized and must be under 50MB.` };
+    }
+    return { file };
+  }
+  const { file: prepared, resized } = await compressImageFile(file);
+  if (prepared.size > MAX_UPLOAD_BYTES) {
+    return {
+      error: resized
+        ? `"${name}" is still ${sizeLabel(prepared.size)} after resizing. Each photo must be under 50MB.`
+        : `"${name}" is ${sizeLabel(file.size)} and could not be resized. Each photo must be under 50MB.`,
+    };
+  }
+  const warning = !resized && file.size > 8 * 1024 * 1024
+    ? `"${name}" could not be resized, so the original ${sizeLabel(file.size)} file will be uploaded.`
+    : '';
+  return { file: prepared, warning };
+}
+
+function preparePdfUpload(file) {
+  const name = fileLabel(file);
+  const isPdf = file?.type === 'application/pdf' || /\.pdf$/i.test(file?.name || '');
+  if (!isPdf) return { error: `"${name}" is not a PDF.` };
+  if (!file.size) return { error: `"${name}" is empty.` };
+  if (file.size > MAX_UPLOAD_BYTES) {
+    return { error: `"${name}" is ${sizeLabel(file.size)}. A PDF must be under 50MB.` };
+  }
+  return { file };
 }
 
 async function storeImageUrl(url) {
   const value = String(url || '').trim();
   if (!value.startsWith('data:')) return value;
-  const response = await fetch(value);
-  const blob = await response.blob();
+  let blob;
+  try {
+    const response = await fetch(value);
+    blob = await response.blob();
+  } catch {
+    throw new Error('A pasted photo could not be read. Upload it as a file instead.');
+  }
   const file = new File([blob], 'product-image.jpg', { type: blob.type || 'image/jpeg' });
-  const prepared = await compressImageFile(file);
-  const uploaded = await uploadMedia(prepared);
-  if (!uploaded) throw new Error('Image upload did not return a URL');
+  const prepared = await prepareImageUpload(file);
+  if (prepared.error) throw new Error(prepared.error);
+  const uploaded = await uploadMedia(prepared.file, { skipErrorToast: true });
+  if (!uploaded) throw new Error('The photo was sent, but the server did not return a link.');
   return uploaded;
 }
 
@@ -146,6 +240,7 @@ export default function ProductFormPage() {
   const [featureInput, setFeatureInput] = useState('');
   const [uploading, setUploading] = useState(false);
   const [uploadPercent, setUploadPercent] = useState(0);
+  const uploadLock = useRef(false);
   const [previewTab, setPreviewTab] = useState('card'); // 'card' | 'details' | 'sizeChart'
   const [storefrontActiveTab, setStorefrontActiveTab] = useState('description'); // 'description' | 'details' | 'exchange'
   const [isSizeModalPreviewOpen, setIsSizeModalPreviewOpen] = useState(false);
@@ -260,29 +355,84 @@ export default function ProductFormPage() {
     setForm((f) => ({ ...f, [name]: type === 'checkbox' ? checked : value }));
   };
 
-  const handleFileUpload = async (e) => {
-    const files = Array.from(e.target.files || []);
-    if (!files.length) return;
-
-    e.target.value = '';
+  const beginUpload = () => {
+    if (uploadLock.current) {
+      toast.info('Wait for the current upload to finish.');
+      return false;
+    }
+    uploadLock.current = true;
     setUploading(true);
     setUploadPercent(0);
+    return true;
+  };
 
+  const endUpload = () => {
+    uploadLock.current = false;
+    setUploading(false);
+    setUploadPercent(0);
+  };
+
+  const uploadImageFiles = async (fileList) => {
+    const files = Array.from(fileList || []);
+    if (!files.length) return [];
+    if (!beginUpload()) return [];
+
+    const errors = [];
+    const warnings = [];
+    const prepared = [];
     try {
-      const prepared = [];
       for (const original of files) {
-        if (!isImageFile(original)) continue;
-        prepared.push(await compressImageFile(original));
+        const result = await prepareImageUpload(original);
+        if (result.error) errors.push(result.error);
+        else {
+          if (result.warning) warnings.push(result.warning);
+          prepared.push(result.file);
+        }
       }
-      const uploadedUrls = await uploadMediaList(prepared, { onProgress: setUploadPercent });
-      if (uploadedUrls.length) {
-        setForm((f) => ({ ...f, images: [...f.images, ...uploadedUrls] }));
+      toastIssues(errors);
+      if (warnings.length === 1) toast.warning(warnings[0]);
+      else if (warnings.length > 1) {
+        toast.warning(`${warnings.length} photos could not be resized and will upload at their original size.`);
       }
-    } catch (err) {
-      notifyIfLocal(err, 'Failed to upload image. Please try again.');
+      if (!prepared.length) return [];
+
+      const urls = [];
+      const failed = [];
+      const total = prepared.reduce((sum, file) => sum + (file.size || 1), 0) || 1;
+      let done = 0;
+      for (const file of prepared) {
+        const name = fileLabel(file);
+        try {
+          const url = await uploadMedia(file, {
+            skipErrorToast: true,
+            onProgress: (percent) => {
+              const loaded = done + ((file.size || 1) * percent) / 100;
+              setUploadPercent(Math.min(99, Math.round((loaded / total) * 100)));
+            },
+          });
+          if (url) urls.push(url);
+          else failed.push(`"${name}" was sent, but the server did not return a link.`);
+        } catch (err) {
+          failed.push(uploadErrorMessage(err, name));
+        }
+        done += file.size || 1;
+      }
+      toastIssues(failed);
+      if (urls.length) {
+        toast.success(urls.length === 1 ? '1 photo added.' : `${urls.length} photos added.`);
+      }
+      return urls;
     } finally {
-      setUploading(false);
-      setUploadPercent(0);
+      endUpload();
+    }
+  };
+
+  const handleFileUpload = async (e) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    const urls = await uploadImageFiles(files);
+    if (urls.length) {
+      setForm((f) => ({ ...f, images: [...f.images, ...urls] }));
     }
   };
 
@@ -392,46 +542,53 @@ export default function ProductFormPage() {
 
   const handleSizeChartUpload = async (e) => {
     const file = e.target.files?.[0];
-    if (!file || !file.type.startsWith('image/')) return;
-    setUploading(true);
-    setUploadPercent(0);
-    try {
-      const prepared = await compressImageFile(file);
-      const url = await uploadMedia(prepared, { onProgress: setUploadPercent });
-      if (url) {
-        setForm((f) => ({ ...f, sizeChartImage: url, sizeChartType: 'image' }));
-      }
-    } catch (err) {
-      notifyIfLocal(err, 'Failed to upload size chart image.');
-    } finally {
-      setUploading(false);
-      setUploadPercent(0);
+    e.target.value = '';
+    if (!file) return;
+    const urls = await uploadImageFiles([file]);
+    if (urls[0]) {
+      setForm((f) => ({ ...f, sizeChartImage: urls[0], sizeChartType: 'image' }));
     }
   };
 
   const handleSizeChartPdfUpload = async (e) => {
     const file = e.target.files?.[0];
-    if (!file || file.type !== 'application/pdf') return;
-    setUploading(true);
-    setUploadPercent(0);
+    e.target.value = '';
+    if (!file) return;
+    const prepared = preparePdfUpload(file);
+    if (prepared.error) {
+      toast.error(prepared.error);
+      return;
+    }
+    if (!beginUpload()) return;
     try {
-      const url = await uploadMedia(file, { fieldName: 'file', onProgress: setUploadPercent });
-      if (url) {
-        setForm((f) => ({ ...f, sizeChartPdf: url }));
+      const url = await uploadMedia(prepared.file, {
+        fieldName: 'file',
+        skipErrorToast: true,
+        onProgress: setUploadPercent,
+      });
+      if (!url) {
+        toast.error(`"${fileLabel(file)}" was sent, but the server did not return a link.`);
+        return;
       }
+      setForm((f) => ({ ...f, sizeChartPdf: url }));
+      toast.success('Sizing chart PDF added.');
     } catch (err) {
-      notifyIfLocal(err, 'Failed to upload sizing chart PDF.');
+      toast.error(uploadErrorMessage(err, fileLabel(file)));
     } finally {
-      setUploading(false);
-      setUploadPercent(0);
+      endUpload();
     }
   };
 
   const handleAddUrl = () => {
-    if (urlInput.trim()) {
-      setForm((f) => ({ ...f, images: [...f.images, urlInput.trim()] }));
-      setUrlInput('');
+    const value = urlInput.trim();
+    const problem = imageUrlError(value, form.images);
+    if (problem) {
+      toast.error(problem);
+      return;
     }
+    setForm((f) => ({ ...f, images: [...f.images, value] }));
+    setUrlInput('');
+    toast.success('Image link added.');
   };
 
   const removeImage = (idx) => {
@@ -457,8 +614,14 @@ export default function ProductFormPage() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     let currentImages = [...form.images];
-    if (urlInput.trim() && !currentImages.includes(urlInput.trim())) {
-      currentImages.push(urlInput.trim());
+    const pendingUrl = urlInput.trim();
+    if (pendingUrl && !currentImages.includes(pendingUrl)) {
+      const problem = imageUrlError(pendingUrl, currentImages);
+      if (problem) {
+        toast.error(problem);
+        return;
+      }
+      currentImages.push(pendingUrl);
       setUrlInput('');
       setForm((f) => ({ ...f, images: currentImages }));
     }
@@ -472,8 +635,7 @@ export default function ProductFormPage() {
       || (form.colorOptions || []).some((color) => (color.images || []).some((url) => String(url).startsWith('data:')))
       || String(form.sizeChartImage || '').startsWith('data:');
     if (needsStore) {
-      setUploading(true);
-      setUploadPercent(0);
+      if (!beginUpload()) return;
       try {
         currentImages = await storeImageList(currentImages);
         const colorOptions = [];
@@ -488,11 +650,14 @@ export default function ProductFormPage() {
         form.colorOptions = colorOptions;
         form.sizeChartImage = sizeChartImage;
       } catch (err) {
-        notifyIfLocal(err, 'One image could not be stored. Remove it and upload it again.');
+        toast.error(
+          err?.response
+            ? uploadErrorMessage(err, 'a saved photo')
+            : err?.message || 'One photo could not be stored. Remove it and upload it again.'
+        );
         return;
       } finally {
-        setUploading(false);
-        setUploadPercent(0);
+        endUpload();
       }
     }
 
@@ -1149,33 +1314,17 @@ export default function ProductFormPage() {
                             onChange={async (e) => {
                               const files = Array.from(e.target.files || []);
                               e.target.value = '';
-                              if (!files.length) return;
-                              setUploading(true);
-                              setUploadPercent(0);
-                              try {
-                                const prepared = [];
-                                for (const original of files) {
-                                  if (!isImageFile(original)) continue;
-                                  prepared.push(await compressImageFile(original));
-                                }
-                                const uploadedUrls = await uploadMediaList(prepared, { onProgress: setUploadPercent });
-                                if (uploadedUrls.length) {
-                                  setForm((f) => {
-                                    const updated = [...(f.colorOptions || [])];
-                                    const existingImgs = Array.isArray(updated[cIdx]?.images) ? updated[cIdx].images : [];
-                                    updated[cIdx] = {
-                                      ...updated[cIdx],
-                                      images: [...existingImgs, ...uploadedUrls],
-                                    };
-                                    return { ...f, colorOptions: updated };
-                                  });
-                                }
-                              } catch (err) {
-                                notifyIfLocal(err, 'Failed to upload colour image.');
-                              } finally {
-                                setUploading(false);
-                                setUploadPercent(0);
-                              }
+                              const uploadedUrls = await uploadImageFiles(files);
+                              if (!uploadedUrls.length) return;
+                              setForm((f) => {
+                                const updated = [...(f.colorOptions || [])];
+                                const existingImgs = Array.isArray(updated[cIdx]?.images) ? updated[cIdx].images : [];
+                                updated[cIdx] = {
+                                  ...updated[cIdx],
+                                  images: [...existingImgs, ...uploadedUrls],
+                                };
+                                return { ...f, colorOptions: updated };
+                              });
                             }}
                           />
                         </label>
@@ -2235,7 +2384,7 @@ export default function ProductFormPage() {
                   {...fileDropProps(handleFileUpload, {
                     accept: 'image/*',
                     disabled: uploading,
-                    onReject: () => toast.error('Please drop an image file (PNG, JPG, WEBP).'),
+                    onReject: () => toast.error('Drop an image file. JPG, PNG, WEBP, GIF, and HEIC are accepted.'),
                   })}
                 >
                   <input type="file" accept="image/*" multiple onChange={handleFileUpload} className="hidden" />
@@ -2250,7 +2399,7 @@ export default function ProductFormPage() {
                         <p className="text-xs font-bold text-slate-800">
                           Choose Product Image(s) <span className="text-black font-semibold underline">or drag & drop</span>
                         </p>
-                        <p className="text-[10px] text-slate-500 font-medium">Select multiple images at once (PNG, JPG, WEBP)</p>
+                        <p className="text-[10px] text-slate-500 font-medium">JPG, PNG, WEBP, GIF, or HEIC. Photos are resized. Each file must be under 50MB.</p>
                       </div>
                     </div>
                   )}
@@ -2413,12 +2562,12 @@ export default function ProductFormPage() {
         <div className="lg:col-span-5 space-y-4">
           <div className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm space-y-3 sticky top-6">
             {/* Preview Mode Switcher */}
-            <div className="flex items-center justify-between border-b border-slate-200 pb-2.5">
-              <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-md flex-wrap">
+            <div className="space-y-2 border-b border-slate-200 pb-2.5">
+              <div className="grid grid-cols-3 gap-0.5 rounded-md bg-slate-100 p-0.5">
                 <button
                   type="button"
                   onClick={() => setPreviewTab('card')}
-                  className={`px-2.5 py-1 text-[11px] font-bold rounded transition ${previewTab === 'card' ? 'bg-white text-black shadow-xs' : 'text-slate-600 hover:text-black'
+                  className={`whitespace-nowrap rounded px-1.5 py-1.5 text-center text-[11px] font-bold transition ${previewTab === 'card' ? 'bg-white text-black shadow-xs' : 'text-slate-600 hover:text-black'
                     }`}
                 >
                   Card Preview
@@ -2426,7 +2575,7 @@ export default function ProductFormPage() {
                 <button
                   type="button"
                   onClick={() => setPreviewTab('details')}
-                  className={`px-2.5 py-1 text-[11px] font-bold rounded transition ${previewTab === 'details' ? 'bg-white text-black shadow-xs' : 'text-slate-600 hover:text-black'
+                  className={`whitespace-nowrap rounded px-1.5 py-1.5 text-center text-[11px] font-bold transition ${previewTab === 'details' ? 'bg-white text-black shadow-xs' : 'text-slate-600 hover:text-black'
                     }`}
                 >
                   Storefront Tabs
@@ -2434,23 +2583,25 @@ export default function ProductFormPage() {
                 <button
                   type="button"
                   onClick={() => setPreviewTab('sizeChart')}
-                  className={`px-2.5 py-1 text-[11px] font-bold rounded transition flex items-center gap-1 ${previewTab === 'sizeChart' ? 'bg-white text-black shadow-xs' : 'text-slate-600 hover:text-black'
+                  className={`inline-flex items-center justify-center gap-1 whitespace-nowrap rounded px-1.5 py-1.5 text-[11px] font-bold transition ${previewTab === 'sizeChart' ? 'bg-white text-black shadow-xs' : 'text-slate-600 hover:text-black'
                     }`}
                 >
-                  <Ruler className="h-3 w-3" />
+                  <Ruler className="h-3 w-3 shrink-0" />
                   <span>Size Chart</span>
                 </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setCustomerPreviewOpen(true)}
-                className="inline-flex items-center gap-1 rounded-md bg-black px-2 py-1 text-[10px] font-bold text-white shrink-0"
-              >
-                <Eye className="h-3 w-3" /> Full page
-              </button>
-              <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 border border-slate-200 px-2 py-0.5 text-[10px] font-bold text-black shrink-0">
-                <Check className="h-3 w-3" /> Realtime
-              </span>
+              <div className="flex items-center justify-end gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setCustomerPreviewOpen(true)}
+                  className="inline-flex items-center gap-1 rounded-md bg-black px-2.5 py-1 text-[10px] font-bold text-white"
+                >
+                  <Eye className="h-3 w-3" /> Full page
+                </button>
+                <span className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-100 px-2.5 py-1 text-[10px] font-bold text-black">
+                  <Check className="h-3 w-3" /> Realtime
+                </span>
+              </div>
             </div>
 
             {/* PREVIEW VIEW 1: PRODUCT CARD */}

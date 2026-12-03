@@ -12,6 +12,9 @@ import {
   Check,
 } from 'lucide-react';
 import api from '../../../lib/axios';
+import toast from '../../../utils/toast';
+
+const MAX_SHEET_BYTES = 25 * 1024 * 1024;
 
 const FALLBACK_SAMPLE_CSV = `"Product Name","SKU / Product ID","Brand","Product Type","Category","Sub-Category","Selling Price (₹)","MRP (₹)","Total Stock","XS","S","M","L","XL","XXL","3XL","Free Size","Image URLs","Description","Detailed Description","Key Features","Fabric","GSM","Fit","Country of Origin","Wash Care","Whats on Print","Styling Tip","Model Info","Size Chart Type","Featured","Active Status"
 "Vintage Oversized Acid Wash Heavyweight Tee","AY-TEE-001","AMAYAAR","T-Shirts","Oversized T-Shirts","Acid Wash",899,1799,35,3,7,12,8,5,0,0,0,"https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?w=800, https://images.unsplash.com/photo-1503341504253-dff4815485f1?w=800","High-density vintage wash graphic streetwear t-shirt with relaxed dropped shoulders.","Engineered from 280 GSM luxury combed cotton with custom stone-wash distress effect and double-needle collar ribbing.","280 GSM Terry Cotton | Vintage Acid Mineral Wash | Drop Shoulder Fit | High Density Puff Print | Bio-Washed Pre-Shrunk","100% Super Combed Terry Cotton","280 GSM","Oversized Streetwear Fit","India","Machine wash cold inside out, do not bleach, warm iron on reverse","High-density Japanese typography & distressed Cyber-Street artwork","Pair with wide-leg relaxed cargo pants and chunky skate sneakers","Model is 5'10\\" (178 cm), 72 kg, wearing Size M","tops","TRUE","TRUE"
@@ -42,30 +45,44 @@ export default function BulkImportModal({ open, onClose, onSuccess }) {
     }
   };
 
+  const acceptSheet = (sheet) => {
+    const name = sheet?.name || 'This file';
+    if (!/\.(xlsx|xls|csv)$/i.test(name)) {
+      const message = 'Upload an Excel (.xlsx, .xls) or CSV file.';
+      setError(message);
+      toast.error(message);
+      return;
+    }
+    if (!sheet.size) {
+      const message = `"${name}" is empty.`;
+      setError(message);
+      toast.error(message);
+      return;
+    }
+    if (sheet.size > MAX_SHEET_BYTES) {
+      const message = `"${name}" is over the 25MB spreadsheet limit.`;
+      setError(message);
+      toast.error(message);
+      return;
+    }
+    setFile(sheet);
+    setError('');
+  };
+
   const handleDrop = (e) => {
     e.preventDefault();
     e.stopPropagation();
     setDragActive(false);
     if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-      const droppedFile = e.dataTransfer.files[0];
-      if (
-        droppedFile.name.endsWith('.xlsx') ||
-        droppedFile.name.endsWith('.xls') ||
-        droppedFile.name.endsWith('.csv')
-      ) {
-        setFile(droppedFile);
-        setError('');
-      } else {
-        setError('Please upload an Excel (.xlsx / .xls) or CSV file');
-      }
+      acceptSheet(e.dataTransfer.files[0]);
     }
   };
 
   const handleFileChange = (e) => {
     if (e.target.files && e.target.files[0]) {
-      setFile(e.target.files[0]);
-      setError('');
+      acceptSheet(e.target.files[0]);
     }
+    e.target.value = '';
   };
 
   const handleDownloadSample = async (format = 'xlsx') => {
@@ -119,9 +136,7 @@ export default function BulkImportModal({ open, onClose, onSuccess }) {
 
     try {
       const response = await api.post('/products/bulk-upload', formData, {
-        headers: {
-          'Content-Type': 'multipart/form-data',
-        },
+        skipErrorToast: true,
       });
 
       setResult(response.data?.data || { totalProcessed: 0 });
@@ -130,11 +145,13 @@ export default function BulkImportModal({ open, onClose, onSuccess }) {
       }
     } catch (err) {
       console.error('Bulk upload error:', err);
-      setError(
-        err.response?.data?.message ||
-          err.message ||
-          'Failed to process file. Please ensure columns match the required format.'
-      );
+      const message = !err.response
+        ? 'Could not reach the server. Check your connection and try the spreadsheet again.'
+        : err.response?.status === 413 || /too large|file size/i.test(err.response?.data?.message || '')
+          ? 'This spreadsheet is over the 25MB limit.'
+          : err.response?.data?.message || 'The spreadsheet could not be read. Check that the columns match the sample file.';
+      setError(message);
+      toast.error(message);
     } finally {
       setLoading(false);
     }

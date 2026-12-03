@@ -7,11 +7,11 @@ function emitPercent(event, file, onProgress) {
   onProgress(Math.min(100, Math.round((event.loaded / total) * 100)));
 }
 
-export async function uploadMedia(file, { fieldName = 'image', path = '/uploads/single', onProgress } = {}) {
+export async function uploadMedia(file, { fieldName = 'image', path = '/uploads/single', onProgress, skipErrorToast = false } = {}) {
   const body = new FormData();
   body.append(fieldName, file);
   const res = await api.post(path, body, {
-    headers: { 'Content-Type': 'multipart/form-data' },
+    skipErrorToast,
     onUploadProgress: (event) => emitPercent(event, file, onProgress),
   });
   return res.data?.data?.url || res.data?.url || '';

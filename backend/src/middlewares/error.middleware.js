@@ -27,6 +27,18 @@ function errorMiddleware(err, req, res, next) { // eslint-disable-line no-unused
   } else if (err.name === 'CastError') {
     statusCode = 400;
     message = `Invalid ${err.path || 'value'}: ${err.value}`;
+  } else if (err.name === 'MulterError') {
+    statusCode = 400;
+    if (err.code === 'LIMIT_FILE_SIZE') {
+      message = 'This file is over the upload size limit.';
+    } else if (err.code === 'LIMIT_UNEXPECTED_FILE') {
+      message = 'That file could not be attached. Choose it again.';
+    } else {
+      message = 'The file could not be accepted.';
+    }
+  } else if (err.type === 'entity.too.large' || err.status === 413) {
+    statusCode = 413;
+    message = 'This save is too large. Upload photos as files instead of pasting image data.';
   }
 
   if (!isApiError && statusCode >= 500) {

@@ -49,7 +49,8 @@ import AuthPopupModal from "../../../components/AuthPopupModal";
 import SizeChartModal from "../components/SizeChartModal";
 import ProductFullscreenZoomModal from "../components/ProductFullscreenZoomModal";
 import api from "../../../lib/axios";
-import { uploadMediaList } from "../../../lib/uploadMedia";
+import { uploadMedia } from "../../../lib/uploadMedia";
+import toast from "../../../utils/toast";
 import UploadProgress from "../../../components/UploadProgress";
 import { getMediaUrl } from "../../../utils/mediaUrl";
 import {
@@ -317,51 +318,106 @@ export default function ProductDetailsPage() {
 
   const handleUploadReviewMedia = async (e, mediaType) => {
     const files = Array.from(e.target.files || []);
+    if (e.target) e.target.value = "";
     if (!files.length) return;
+
+    const errors = [];
+    const accepted = [];
+    let imageSlots = reviewImages.length;
+    let videoSlots = reviewVideos.length;
+    const pushError = (message) => {
+      if (message && !errors.includes(message)) errors.push(message);
+    };
+
+    for (const file of files) {
+      const name = file.name || "This file";
+      const isVid = file.type.startsWith("video/") || /\.(mp4|mov|webm|m4v)$/i.test(name);
+      const isImage = file.type.startsWith("image/") || /\.(png|jpe?g|webp|gif|avif|heic|heif|bmp)$/i.test(name);
+      if (!file.size) {
+        pushError(`"${name}" is empty.`);
+        continue;
+      }
+      if (file.size > 50 * 1024 * 1024) {
+        pushError(`"${name}" is over the 50MB limit.`);
+        continue;
+      }
+      if (mediaType === "video") {
+        if (!isVid) {
+          pushError(`"${name}" is not a video. Use MP4, MOV, or WEBM.`);
+          continue;
+        }
+        if (videoSlots >= 2) {
+          pushError("A review can include only 2 videos.");
+          continue;
+        }
+        videoSlots += 1;
+        accepted.push({ file, isVid: true });
+        continue;
+      }
+      if (!isImage) {
+        pushError(`"${name}" is not a photo. Use JPG, PNG, WEBP, or GIF.`);
+        continue;
+      }
+      if (imageSlots >= 5) {
+        pushError("A review can include only 5 photos.");
+        continue;
+      }
+      imageSlots += 1;
+      accepted.push({ file: await compressImageFile(file), isVid: false });
+    }
+
+    if (errors.length) {
+      toast.error(errors.length === 1 ? errors[0] : errors.slice(0, 3).join(" "));
+      setUploadMediaError(errors[0]);
+    } else {
+      setUploadMediaError("");
+    }
+    if (!accepted.length) return;
 
     setUploadingMedia(true);
     setUploadPercent(0);
-    setUploadMediaError("");
 
+    const failed = [];
+    let added = 0;
     try {
-      const accepted = [];
-      for (const file of files) {
-        if (file.size > 50 * 1024 * 1024) {
-          throw new Error(`"${file.name}" exceeds 50MB file size limit.`);
+      for (const item of accepted) {
+        const name = item.file.name || (item.isVid ? "This video" : "This photo");
+        try {
+          const uploadedUrl = await uploadMedia(item.file, {
+            fieldName: "file",
+            skipErrorToast: true,
+            onProgress: setUploadPercent,
+          });
+          if (!uploadedUrl) {
+            failed.push(`"${name}" was sent, but the server did not return a link.`);
+            continue;
+          }
+          if (item.isVid) setReviewVideos((prev) => [...prev, uploadedUrl]);
+          else setReviewImages((prev) => [...prev, uploadedUrl]);
+          added += 1;
+        } catch (err) {
+          const serverMessage = err.response?.data?.message;
+          if (!err.response) {
+            failed.push(`Could not reach the server while uploading "${name}". Check your connection and try again.`);
+          } else if (err.response.status === 413 || /too large|file size/i.test(serverMessage || "")) {
+            failed.push(`"${name}" is over the 50MB limit.`);
+          } else {
+            failed.push(serverMessage ? `"${name}": ${serverMessage}` : `Could not upload "${name}".`);
+          }
         }
-
-        const isVid = file.type.startsWith("video/") || mediaType === "video";
-        if (isVid && reviewVideos.length >= 2) {
-          alert("Maximum 2 video clips per review allowed.");
-          continue;
-        }
-        if (!isVid && reviewImages.length >= 5) {
-          alert("Maximum 5 photos per review allowed.");
-          continue;
-        }
-        accepted.push({ file: isVid ? file : await compressImageFile(file), isVid });
-      }
-
-      const urls = await uploadMediaList(
-        accepted.map((item) => item.file),
-        { fieldName: "file", onProgress: setUploadPercent }
-      );
-      urls.forEach((uploadedUrl, index) => {
-        if (accepted[index]?.isVid) {
-          setReviewVideos((prev) => [...prev, uploadedUrl]);
-        } else {
-          setReviewImages((prev) => [...prev, uploadedUrl]);
-        }
-      });
-    } catch (err) {
-      if (err.response?.status === 413) {
-        setUploadMediaError("File is too large for upload. Please choose a smaller photo or video.");
-      } else {
-        setUploadMediaError(err.response?.data?.message || err.message || "Failed to upload file. Please try again.");
       }
     } finally {
       setUploadingMedia(false);
-      if (e.target) e.target.value = "";
+      setUploadPercent(0);
+    }
+
+    if (failed.length) {
+      const message = failed.length === 1 ? failed[0] : failed.slice(0, 2).join(" ");
+      toast.error(message);
+      setUploadMediaError(failed[0]);
+    }
+    if (added) {
+      toast.success(added === 1 ? "1 file added to your review." : `${added} files added to your review.`);
     }
   };
 
@@ -757,7 +813,7 @@ export default function ProductDetailsPage() {
 
     const targetProductId = product?._id || product?.id;
     if (!targetProductId) {
-      alert("Unable to submit review: Product ID is missing.");
+      toast.error("Unable to submit review: product is missing.");
       return;
     }
 
@@ -786,7 +842,7 @@ export default function ProductDetailsPage() {
         setReviewVideos([]);
       }, 1400);
     } catch (err) {
-      alert(typeof err === "string" ? err : err?.message || "Failed to submit review");
+      toast.error(typeof err === "string" ? err : err?.message || "Failed to submit review");
     } finally {
       setSubmittingReview(false);
     }
