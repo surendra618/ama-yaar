@@ -65,10 +65,10 @@ export default function ToastContainer() {
   return (
     <div
       aria-live="polite"
-      className="pointer-events-none fixed inset-0 z-[9999] flex items-center justify-center p-4"
+      className="pointer-events-none fixed inset-x-0 bottom-20 z-[9999] flex justify-center px-4"
     >
-      <style>{`@keyframes ay-popup-in { 0% { opacity: 0; transform: translateY(10px) scale(0.94); } 100% { opacity: 1; transform: translateY(0) scale(1); } }`}</style>
-      <div className="flex w-full max-w-md flex-col items-center gap-2">
+      <style>{`@keyframes ay-popup-in { 0% { opacity: 0; transform: translateY(16px) scale(0.98); } 100% { opacity: 1; transform: translateY(0) scale(1); } }`}</style>
+      <div className="flex w-full max-w-md flex-col-reverse items-center gap-2">
       {toasts.map((item) => {
         const style = STYLE_MAP[item.type] || STYLE_MAP.info;
         return (

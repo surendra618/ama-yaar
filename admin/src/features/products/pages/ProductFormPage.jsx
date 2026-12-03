@@ -240,6 +240,8 @@ export default function ProductFormPage() {
   const [featureInput, setFeatureInput] = useState('');
   const [uploading, setUploading] = useState(false);
   const [uploadPercent, setUploadPercent] = useState(0);
+  const [uploadLive, setUploadLive] = useState(false);
+  const [uploadTarget, setUploadTarget] = useState(null);
   const uploadLock = useRef(false);
   const [previewTab, setPreviewTab] = useState('card'); // 'card' | 'details' | 'sizeChart'
   const [storefrontActiveTab, setStorefrontActiveTab] = useState('description'); // 'description' | 'details' | 'exchange'
@@ -355,7 +357,13 @@ export default function ProductFormPage() {
     setForm((f) => ({ ...f, [name]: type === 'checkbox' ? checked : value }));
   };
 
-  const beginUpload = () => {
+  const noteUploadPercent = (percent) => {
+    const next = Math.max(0, Math.min(99, Math.round(Number(percent) || 0)));
+    if (next > 0 && next < 99) setUploadLive(true);
+    setUploadPercent(next);
+  };
+
+  const beginUpload = (target) => {
     if (uploadLock.current) {
       toast.info('Wait for the current upload to finish.');
       return false;
@@ -363,6 +371,8 @@ export default function ProductFormPage() {
     uploadLock.current = true;
     setUploading(true);
     setUploadPercent(0);
+    setUploadLive(false);
+    setUploadTarget(target || null);
     return true;
   };
 
@@ -370,12 +380,14 @@ export default function ProductFormPage() {
     uploadLock.current = false;
     setUploading(false);
     setUploadPercent(0);
+    setUploadLive(false);
+    setUploadTarget(null);
   };
 
-  const uploadImageFiles = async (fileList) => {
+  const uploadImageFiles = async (fileList, target) => {
     const files = Array.from(fileList || []);
     if (!files.length) return [];
-    if (!beginUpload()) return [];
+    if (!beginUpload(target)) return [];
 
     const errors = [];
     const warnings = [];
@@ -407,7 +419,7 @@ export default function ProductFormPage() {
             skipErrorToast: true,
             onProgress: (percent) => {
               const loaded = done + ((file.size || 1) * percent) / 100;
-              setUploadPercent(Math.min(99, Math.round((loaded / total) * 100)));
+              noteUploadPercent((loaded / total) * 100);
             },
           });
           if (url) urls.push(url);
@@ -430,7 +442,7 @@ export default function ProductFormPage() {
   const handleFileUpload = async (e) => {
     const files = Array.from(e.target.files || []);
     e.target.value = '';
-    const urls = await uploadImageFiles(files);
+    const urls = await uploadImageFiles(files, 'images');
     if (urls.length) {
       setForm((f) => ({ ...f, images: [...f.images, ...urls] }));
     }
@@ -544,7 +556,7 @@ export default function ProductFormPage() {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    const urls = await uploadImageFiles([file]);
+    const urls = await uploadImageFiles([file], 'size-chart');
     if (urls[0]) {
       setForm((f) => ({ ...f, sizeChartImage: urls[0], sizeChartType: 'image' }));
     }
@@ -559,12 +571,12 @@ export default function ProductFormPage() {
       toast.error(prepared.error);
       return;
     }
-    if (!beginUpload()) return;
+    if (!beginUpload('size-pdf')) return;
     try {
       const url = await uploadMedia(prepared.file, {
         fieldName: 'file',
         skipErrorToast: true,
-        onProgress: setUploadPercent,
+        onProgress: noteUploadPercent,
       });
       if (!url) {
         toast.error(`"${fileLabel(file)}" was sent, but the server did not return a link.`);
@@ -635,7 +647,7 @@ export default function ProductFormPage() {
       || (form.colorOptions || []).some((color) => (color.images || []).some((url) => String(url).startsWith('data:')))
       || String(form.sizeChartImage || '').startsWith('data:');
     if (needsStore) {
-      if (!beginUpload()) return;
+      if (!beginUpload('images')) return;
       try {
         currentImages = await storeImageList(currentImages);
         const colorOptions = [];
@@ -774,7 +786,7 @@ export default function ProductFormPage() {
         </p>
       </div>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* FORM LEFT COLUMN */}
         <form onSubmit={handleSubmit} className="space-y-4 lg:col-span-7">
           {/* Section Toolbar: Expand All / Contract All */}
@@ -1305,16 +1317,21 @@ export default function ProductFormPage() {
                         </div>
                         <label className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-50 cursor-pointer shrink-0">
                           <Upload className="h-3.5 w-3.5" />
-                          <span>{uploading ? `${uploadPercent}%` : 'Upload Colour Image(s)'}</span>
+                          {uploadTarget === `color-${cIdx}` ? (
+                            <UploadProgress percent={uploadPercent} live={uploadLive} compact label="Uploading" />
+                          ) : (
+                            <span>Upload Colour Image(s)</span>
+                          )}
                           <input
                             type="file"
                             accept="image/*"
                             multiple
                             className="hidden"
+                            disabled={uploading}
                             onChange={async (e) => {
                               const files = Array.from(e.target.files || []);
                               e.target.value = '';
-                              const uploadedUrls = await uploadImageFiles(files);
+                              const uploadedUrls = await uploadImageFiles(files, `color-${cIdx}`);
                               if (!uploadedUrls.length) return;
                               setForm((f) => {
                                 const updated = [...(f.colorOptions || [])];
@@ -1924,7 +1941,11 @@ export default function ProductFormPage() {
                   <div className="flex flex-wrap items-center gap-3">
                     <label className="inline-flex items-center gap-2 rounded-md bg-black px-3.5 py-2 text-xs font-bold text-white hover:bg-slate-800 transition cursor-pointer">
                       <Upload className="h-3.5 w-3.5" />
-                      <span>{uploading ? `${uploadPercent}%` : 'Upload Chart Image'}</span>
+                      {uploadTarget === 'size-chart' ? (
+                        <UploadProgress percent={uploadPercent} live={uploadLive} compact label="Uploading" />
+                      ) : (
+                        <span>Upload Chart Image</span>
+                      )}
                       <input
                         type="file"
                         accept="image/*"
@@ -1980,7 +2001,11 @@ export default function ProductFormPage() {
                 <div className="flex flex-wrap items-center gap-3">
                   <label className="inline-flex items-center gap-2 rounded-md bg-black px-3.5 py-2 text-xs font-bold text-white hover:bg-slate-800 transition cursor-pointer">
                     <Upload className="h-3.5 w-3.5" />
-                    <span>{uploading ? `${uploadPercent}%` : 'Upload Custom PDF'}</span>
+                    {uploadTarget === 'size-pdf' ? (
+                      <UploadProgress percent={uploadPercent} live={uploadLive} compact label="Uploading" />
+                    ) : (
+                      <span>Upload Custom PDF</span>
+                    )}
                     <input
                       type="file"
                       accept="application/pdf"
@@ -2388,8 +2413,8 @@ export default function ProductFormPage() {
                   })}
                 >
                   <input type="file" accept="image/*" multiple onChange={handleFileUpload} className="hidden" />
-                  {uploading ? (
-                    <UploadProgress percent={uploadPercent} label="Uploading image" />
+                  {uploadTarget === 'images' ? (
+                    <UploadProgress percent={uploadPercent} live={uploadLive} label="Uploading image" />
                   ) : (
                     <div className="flex items-center gap-3">
                       <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-slate-100 text-black">
@@ -2559,8 +2584,8 @@ export default function ProductFormPage() {
         </form>
 
         {/* RIGHT PREVIEW COLUMN */}
-        <div className="lg:col-span-5 space-y-4">
-          <div className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm space-y-3 sticky top-6">
+        <div className="lg:col-span-5">
+          <div className="sticky top-4 z-20 max-h-[calc(100vh-9.5rem)] space-y-3 overflow-y-auto rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
             {/* Preview Mode Switcher */}
             <div className="space-y-2 border-b border-slate-200 pb-2.5">
               <div className="grid grid-cols-3 gap-0.5 rounded-md bg-slate-100 p-0.5">
