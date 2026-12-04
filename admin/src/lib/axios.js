@@ -10,10 +10,13 @@ const sanitizeUrl = (url) => {
     .replace(/\/+$/, '');
 };
 
+const LIVE_API = 'https://ama-yaar-backend-live.vercel.app/api/v1';
+const RETIRED_API = 'https://ama-yaar-backend-dev.vercel.app/api/v1';
+
 const getApiBaseUrl = () => {
   const envUrl = sanitizeUrl(import.meta.env.VITE_API_BASE_URL);
-  if (envUrl) return envUrl;
-  if (import.meta.env.MODE === 'production') return 'https://ama-yaar-backend-dev.vercel.app/api/v1';
+  if (envUrl && envUrl !== RETIRED_API) return envUrl;
+  if (import.meta.env.MODE === 'production') return LIVE_API;
   if (typeof window !== 'undefined' && window.location.hostname) {
     return `http://${window.location.hostname}:5005/api/v1`;
   }
