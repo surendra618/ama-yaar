@@ -19,6 +19,8 @@ const returnRequestSchema = new mongoose.Schema(
     },
     refundAmount: { type: Number },
     refundStatus: { type: String, enum: ['pending', 'processed', 'failed'], default: 'pending' },
+    refundId: { type: String },
+    refundNote: { type: String },
   },
   { timestamps: true }
 );

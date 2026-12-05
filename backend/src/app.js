@@ -15,6 +15,10 @@ const app = express();
 // Disable ETags to prevent cross-origin 304 cache collisions between customer & admin domains
 app.set('etag', false);
 
+// The API runs behind one hosting proxy: trust it so req.ip is the visitor's IP
+// (used for creator click de-duplication and rate limits), not the proxy's.
+app.set('trust proxy', 1);
+
 app.use(
   helmet({
     crossOriginResourcePolicy: { policy: 'cross-origin' },
@@ -77,7 +81,13 @@ app.use((req, res, next) => {
   next();
 });
 
-app.use(express.json({ limit: '10mb' }));
+app.use(express.json({
+  limit: '10mb',
+  // Webhook signatures are computed over the exact bytes received.
+  verify: (req, res, buf) => {
+    if (req.originalUrl.includes('/webhook')) req.rawBody = buf.toString('utf8');
+  },
+}));
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
 app.use(morgan(env.nodeEnv === 'development' ? 'dev' : 'combined'));

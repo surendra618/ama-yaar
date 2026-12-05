@@ -12,7 +12,7 @@ import {
   Plus,
   Minus,
 } from 'lucide-react';
-import { sellingPriceInclTax } from '../../../utils/gst';
+import { sellingPriceInclTax, chargesTaxAdded } from '../../../utils/gst';
 import {
   fetchCart,
   updateCartItem,
@@ -425,6 +425,12 @@ export default function CartPage() {
                   <div className="flex justify-between">
                     <span>{summary.platformFeeLabel || 'Platform fee'}</span>
                     <span>₹{summary.platformFee?.toLocaleString('en-IN')}</span>
+                  </div>
+                )}
+                {chargesTaxAdded(summary) > 0 && (
+                  <div className="flex justify-between">
+                    <span>GST on delivery &amp; fees</span>
+                    <span>₹{chargesTaxAdded(summary).toLocaleString('en-IN')}</span>
                   </div>
                 )}
               </div>

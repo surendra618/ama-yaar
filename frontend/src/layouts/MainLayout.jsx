@@ -10,7 +10,7 @@ import 'aos/dist/aos.css';
 import ZeptoCartDrawer from '../features/cart/components/ZeptoCartDrawer';
 import ZeptoFloatingCartBar from '../features/cart/components/ZeptoFloatingCartBar';
 import api from '../lib/axios';
-import { readCreatorPromo, saveCreatorPromo } from '../features/creators/creatorPromo';
+import { readCreatorPromo, saveCreatorPromo, saveCreatorRef } from '../features/creators/creatorPromo';
 import { useApplyCreatorPromo } from '../features/cart/useApplyCreatorPromo';
 
 const creatorLandingRequests = new Map();
@@ -82,10 +82,7 @@ export default function MainLayout() {
 
     const cleanRef = refCode.trim().toUpperCase();
     let cancelled = false;
-    try {
-      localStorage.setItem('ay_creator_ref', cleanRef);
-      localStorage.setItem('ay_creator_ref_time', Date.now().toString());
-    } catch (_) {}
+    saveCreatorRef(cleanRef);
 
     loadCreatorLanding({
       ref: cleanRef,

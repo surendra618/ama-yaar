@@ -7,28 +7,59 @@ const Coupon = require('../coupon/coupon.model');
 const Payment = require('../payment/payment.model');
 const Notification = require('../notification/notification.model');
 const User = require('../user/user.model');
-const bcrypt = require('bcryptjs');
 const ApiError = require('../../utils/ApiError');
 const settingService = require('../setting/setting.service');
 const { calculateGst } = require('../../utils/gst');
 const shiprocketService = require('../shiprocket/shiprocket.service');
 const { notifyAdmins } = require('../notification/adminNotifier');
-const { decrementAndNotify } = require('../product/lowStock');
+const { takeStock, returnStock, getAvailableStock, resolveItemPrice } = require('../product/stock');
 const { sendEmail } = require('../../config/mailer');
 const Setting = require('../setting/setting.model');
 const { withOverdue, overdueQuery } = require('./overdue');
+const { IS_SALE, NET_REVENUE } = require('./revenue');
 const ReturnRequest = require('../returnRequest/returnRequest.model');
 const {
   newOrderTemplate,
   customerOrderConfirmationTemplate,
   customerOrderStatusTemplate,
 } = require('../../utils/emailTemplates');
-const { emitAdminEvent, emitUserEvent, emitOrderEvent } = require('../../config/socket');
+const { emitAdminEvent } = require('../../config/socket');
 const {
   attributeOrderCommission,
   confirmOrderCommission,
   reverseOrderCommission,
+  isOwnCreatorCoupon,
 } = require('../creator/creator.service');
+
+// Check a cart coupon again at the moment the order is placed: it may have expired,
+// run out of uses or stopped qualifying since it was added to the cart.
+async function assertCouponUsable(coupon, { subtotal, userId }) {
+  const label = `Coupon ${coupon.code}`;
+  const now = new Date();
+  if (!coupon.isActive) throw new ApiError(400, `${label} is no longer active. Remove it to continue.`);
+  if ((coupon.startDate && new Date(coupon.startDate) > now) || (coupon.expiryDate && new Date(coupon.expiryDate) < now)) {
+    throw new ApiError(400, `${label} has expired. Remove it to continue.`);
+  }
+  if (coupon.usageLimit > 0 && coupon.usedCount >= coupon.usageLimit) {
+    throw new ApiError(400, `${label} has reached its usage limit. Remove it to continue.`);
+  }
+  if (coupon.minOrderValue && subtotal < coupon.minOrderValue) {
+    throw new ApiError(400, `${label} needs a minimum order of ₹${coupon.minOrderValue}.`);
+  }
+  if (await isOwnCreatorCoupon(userId, coupon.code)) {
+    throw new ApiError(400, 'You cannot use your own creator coupon. Remove it to continue.');
+  }
+}
+
+// Use up one of the coupon's uses, only while uses remain. Returns false if none are left.
+async function claimCouponUse(code) {
+  const coupon = await Coupon.findOne({ code }).select('usageLimit').lean();
+  if (!coupon) return false;
+  const filter = { _id: coupon._id };
+  if (coupon.usageLimit > 0) filter.usedCount = { $lt: coupon.usageLimit };
+  const result = await Coupon.updateOne(filter, { $inc: { usedCount: 1 } });
+  return result.modifiedCount > 0;
+}
 
 function isDeliverableEmail(email) {
   if (!email || typeof email !== 'string') return false;
@@ -105,34 +136,51 @@ async function trySendCustomerOrderEmail(order, type = 'confirmation', extra = {
   }
 }
 
-async function createOrder(userId, payload) {
-  const { shippingAddressId, shippingAddress: directAddress, paymentProvider = 'cod', paymentMethod = 'Cash on Delivery', paymentId } = payload;
+const ORDER_PROVIDERS = ['cod', 'razorpay'];
 
-  let finalUserId = userId;
+function isAdmin(user) {
+  return ['admin', 'superadmin'].includes(user?.role);
+}
+
+function escapeRegex(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+// A new checkout replaces the customer's earlier unpaid online attempts, so their stock is freed.
+async function closeEarlierUnpaidOrders(userId) {
+  const { changeOrderStatus } = require('./orderStatus');
+  const stale = await Order.find({
+    user: userId,
+    status: 'pending',
+    'paymentInfo.provider': { $ne: 'cod' },
+    'paymentInfo.status': 'pending',
+  }).limit(20);
+  for (const old of stale) {
+    await changeOrderStatus(old, 'cancelled', {
+      note: 'Payment not completed; replaced by a newer checkout',
+      source: 'system',
+    }).catch((err) => console.warn('Closing earlier unpaid order:', err.message));
+  }
+}
+
+async function createOrder(userId, payload = {}) {
+  const {
+    shippingAddressId,
+    shippingAddress: directAddress,
+    paymentProvider = 'cod',
+    paymentMethod = 'Cash on Delivery',
+  } = payload;
+
+  if (!userId) throw new ApiError(401, 'Please sign in to place your order.');
+  if (!ORDER_PROVIDERS.includes(paymentProvider)) {
+    throw new ApiError(400, 'Choose Cash on Delivery or an online payment method.');
+  }
+  const finalUserId = userId;
   let finalAddress = directAddress;
 
-  if (!finalUserId) {
-    const cleanPhone = directAddress?.phone?.trim() || '';
-    const cleanEmail = payload.email || (cleanPhone ? `${cleanPhone.replace(/\D/g, '')}@guest.ama-yaar.com` : `guest_${Date.now()}@ama-yaar.com`);
-    let guestUser = await User.findOne({
-      $or: [{ email: cleanEmail }, ...(cleanPhone ? [{ phone: cleanPhone }] : [])]
-    });
-    if (!guestUser) {
-      const salt = await bcrypt.genSalt(10);
-      const hashedPassword = await bcrypt.hash(`guest_pwd_${Date.now()}`, salt);
-      guestUser = await User.create({
-        name: directAddress?.fullName || 'Guest Customer',
-        email: cleanEmail,
-        phone: cleanPhone,
-        password: hashedPassword,
-        role: 'customer',
-      });
-    }
-    finalUserId = guestUser._id;
-  }
-
-  if (!finalAddress && shippingAddressId) {
-    const addrDoc = await Address.findOne({ _id: shippingAddressId });
+  if (shippingAddressId) {
+    // Only the customer's own saved addresses can be used.
+    const addrDoc = await Address.findOne({ _id: shippingAddressId, user: finalUserId });
     if (addrDoc) {
       finalAddress = {
         fullName: addrDoc.fullName,
@@ -145,6 +193,8 @@ async function createOrder(userId, payload) {
         country: addrDoc.country,
         addressType: addrDoc.addressType || 'Home',
       };
+    } else if (!directAddress) {
+      throw new ApiError(400, 'Selected address was not found. Please choose it again.');
     }
   }
 
@@ -153,84 +203,57 @@ async function createOrder(userId, payload) {
   }
 
   // Get cart or use payload items
-  let cart = finalUserId ? await Cart.findOne({ user: finalUserId }).populate('items.product').populate('coupon') : null;
+  const cart = await Cart.findOne({ user: finalUserId }).populate('items.product').populate('coupon');
 
-  // Build items and calculate totals
   let subtotal = 0;
   let mrpTotal = 0;
   const orderItems = [];
   const gstLines = [];
 
-  if (cart && cart.items && cart.items.length > 0) {
-    for (const item of cart.items) {
-      const product = item.product;
-      if (!product || !product.isActive) {
-        throw new ApiError(400, `Product "${product?.name || 'Unknown'}" is no longer available`);
-      }
-
-      const maxStock = product.variants?.length > 0 && item.variant?.size
-        ? (product.variants.find((v) => String(v.size || '').trim().toUpperCase() === String(item.variant.size || '').trim().toUpperCase())?.stock ?? product.stock)
-        : product.stock;
-
-      if (maxStock < item.quantity) {
-        throw new ApiError(400, `Not enough stock available for "${product.name}"${item.variant?.size ? ` (Size: ${item.variant.size})` : ''}. Only ${maxStock} left in stock.`);
-      }
-
-      const price = item.price || product.price;
-      const mrp = product.mrp || price;
-      subtotal += price * item.quantity;
-      mrpTotal += mrp * item.quantity;
-
-      orderItems.push({
-        product: product._id,
-        name: product.name,
-        image: product.images?.[0] || '',
-        variant: item.variant,
-        quantity: item.quantity,
-        price,
-      });
-      gstLines.push({
-        price,
-        quantity: item.quantity,
-        gstTreatment: product.gstTreatment,
-        gstRate: product.gstRate,
-      });
+  const addLine = (product, variant, quantity) => {
+    const qty = Math.floor(Number(quantity));
+    if (!Number.isFinite(qty) || qty < 1) throw new ApiError(400, `Invalid quantity for "${product.name}"`);
+    if (getAvailableStock(product, variant) < qty) {
+      const left = getAvailableStock(product, variant);
+      throw new ApiError(400, left > 0
+        ? `Not enough stock available for "${product.name}"${variant?.size ? ` (Size: ${variant.size})` : ''}. Only ${left} left in stock.`
+        : `"${product.name}"${variant?.size ? ` (Size: ${variant.size})` : ''} is out of stock.`);
     }
-  } else if (payload.items && payload.items.length > 0) {
-    const defaultProduct = await Product.findOne({});
+    // Prices always come from the catalog at the moment of ordering.
+    const price = resolveItemPrice(product, variant);
+    const mrp = Math.max(Number(product.mrp) || 0, price);
+    subtotal += price * qty;
+    mrpTotal += mrp * qty;
+    orderItems.push({
+      product: product._id,
+      name: product.name,
+      image: product.images?.[0] || '',
+      variant,
+      quantity: qty,
+      price,
+      hsnCode: product.hsnCode || '',
+    });
+    gstLines.push({ price, quantity: qty, gstTreatment: product.gstTreatment, gstRate: product.gstRate });
+  };
+
+  if (cart && cart.items && cart.items.length > 0) {
+    const unavailable = cart.items.filter((item) => !item.product || !item.product.isActive || item.product.isDeleted);
+    if (unavailable.length) {
+      // Take the unavailable items out so the customer sees a cart they can actually order.
+      const names = unavailable.map((item) => item.product?.name).filter(Boolean);
+      cart.items = cart.items.filter((item) => !unavailable.includes(item));
+      await cart.save().catch(() => {});
+      throw new ApiError(400, `${names.length ? names.map((n) => `"${n}"`).join(', ') : 'Some items'} ${unavailable.length === 1 ? 'is' : 'are'} no longer available and ${unavailable.length === 1 ? 'was' : 'were'} removed from your cart. Please review your cart and try again.`);
+    }
+    for (const item of cart.items) addLine(item.product, item.variant, item.quantity);
+  } else if (Array.isArray(payload.items) && payload.items.length > 0) {
     for (const item of payload.items) {
       const rawProdId = item.product?._id || item.product || item.productId || item._id;
-      const isValidObjectId = rawProdId && mongoose.Types.ObjectId.isValid(rawProdId);
-      let product = isValidObjectId ? await Product.findById(rawProdId) : null;
-      if (!product) {
-        product = defaultProduct;
+      const product = rawProdId && mongoose.Types.ObjectId.isValid(rawProdId) ? await Product.findById(rawProdId) : null;
+      if (!product || !product.isActive || product.isDeleted) {
+        throw new ApiError(400, `Product "${item.title || item.name || 'Unknown'}" is no longer available`);
       }
-
-      const finalProductId = product?._id || (isValidObjectId ? new mongoose.Types.ObjectId(rawProdId) : new mongoose.Types.ObjectId());
-      const matchedColor = item.variant?.color && Array.isArray(product?.colorOptions)
-        ? product.colorOptions.find((c) => c?.name && String(c.name).trim().toLowerCase() === String(item.variant.color).trim().toLowerCase())
-        : null;
-      const resolvedProductPrice = matchedColor?.price > 0 ? Number(matchedColor.price) : product?.price;
-      const price = Number(item.price || resolvedProductPrice || 0);
-      const mrp = Number(item.mrp || product?.mrp || price);
-      const qty = Number(item.quantity || 1);
-      subtotal += price * qty;
-      mrpTotal += mrp * qty;
-
-      orderItems.push({
-        product: finalProductId,
-        name: item.title || item.name || product?.name || 'Product',
-        image: item.image || item.images?.[0] || product?.images?.[0] || '',
-        variant: item.variant || { size: item.size || 'M' },
-        quantity: qty,
-        price,
-      });
-      gstLines.push({
-        price,
-        quantity: qty,
-        gstTreatment: item.gstTreatment || product?.gstTreatment,
-        gstRate: item.gstRate ?? product?.gstRate,
-      });
+      addLine(product, item.variant || (item.size ? { size: item.size } : {}), item.quantity || 1);
     }
   } else {
     throw new ApiError(400, 'Cart is empty');
@@ -240,8 +263,9 @@ async function createOrder(userId, payload) {
   let couponDiscount = 0;
   let couponCode = null;
 
-  if (cart && cart.coupon && cart.coupon.isActive) {
+  if (cart && cart.coupon) {
     const c = cart.coupon;
+    await assertCouponUsable(c, { subtotal, userId: finalUserId });
     if (c.discountType === 'percentage') {
       couponDiscount = (subtotal * c.discountValue) / 100;
       if (c.maxDiscount) couponDiscount = Math.min(couponDiscount, c.maxDiscount);
@@ -249,9 +273,7 @@ async function createOrder(userId, payload) {
       couponDiscount = Math.min(subtotal, c.discountValue);
     }
     couponCode = c.code;
-
-    // Increment usage
-    await Coupon.findByIdAndUpdate(c._id, { $inc: { usedCount: 1 } });
+    // The use is counted when the order is placed (COD) or when the payment is verified (online).
   }
 
   // Delivery charge configuration from admin settings
@@ -262,15 +284,16 @@ async function createOrder(userId, payload) {
     deliverySettings = { deliveryCharge: 49, freeDeliveryThreshold: 500, isFreeDeliveryEnabled: true, isDeliveryFeeActive: true };
   }
 
+  const roundedCoupon = Math.round(couponDiscount);
   const threshold = deliverySettings?.freeDeliveryThreshold ?? 500;
-  const isFreeThreshold = deliverySettings?.isFreeDeliveryEnabled !== false && subtotal >= threshold;
+  // Free delivery is judged on what the customer pays for the goods, after the coupon.
+  const isFreeThreshold = deliverySettings?.isFreeDeliveryEnabled !== false && (subtotal - roundedCoupon) >= threshold;
   const isCouponFree = cart?.coupon?.discountType === 'freeDelivery';
   const feeActive = deliverySettings?.isDeliveryFeeActive !== false;
   const baseCharge = feeActive ? (deliverySettings?.deliveryCharge ?? 49) : 0;
 
   const isFreeDelivery = !feeActive || isFreeThreshold || isCouponFree;
   const deliveryCharge = isFreeDelivery ? 0 : baseCharge;
-  const roundedCoupon = Math.round(couponDiscount);
   const platformFee = settingService.computePlatformFee(
     deliverySettings,
     Math.max(0, subtotal - roundedCoupon),
@@ -286,52 +309,95 @@ async function createOrder(userId, payload) {
   });
   const total = Math.max(0, Math.round(subtotal - roundedCoupon + deliveryCharge + gst.taxAdded + platformFee.amount));
 
+  // Keep each line's GST and what was paid for it, for invoices, refunds and commission.
+  orderItems.forEach((item, index) => {
+    const line = gst.lines[index] || {};
+    item.gstRate = line.rate ?? 0;
+    item.taxableValue = line.taxableValue ?? 0;
+    item.taxAmount = line.taxAmount ?? 0;
+    item.netPaid = line.netPaid ?? 0;
+  });
+
   const isOnlinePayment = paymentProvider !== 'cod';
   const paymentStatus = 'pending';
   const initialOrderStatus = isOnlinePayment ? 'pending' : 'placed';
 
-  const order = await Order.create({
-    user: finalUserId,
-    items: orderItems,
-    shippingAddress: finalAddress,
-    paymentInfo: {
-      provider: paymentProvider,
-      paymentId: paymentId || undefined,
-      method: paymentMethod,
-      status: paymentStatus,
-    },
-    status: initialOrderStatus,
-    statusHistory: [
-      {
-        status: initialOrderStatus,
-        note: isOnlinePayment ? 'Order initiated, awaiting online payment confirmation' : 'Order placed via Cash on Delivery',
-        at: new Date(),
-      },
-    ],
-    subtotal,
-    productDiscount,
-    couponDiscount: roundedCoupon,
-    couponCode,
-    deliveryCharge,
-    tax: gst.tax,
-    cgst: gst.cgst,
-    sgst: gst.sgst,
-    igst: gst.igst,
-    cgstRate: gst.cgstRate,
-    sgstRate: gst.sgstRate,
-    igstRate: gst.igstRate,
-    gstin: deliverySettings.gstin || '',
-    gstLegalName: deliverySettings.gstLegalName || '',
-    gstLabel: gst.label,
-    gstInclusive: gst.inclusive,
-    platformFee: platformFee.amount,
-    platformFeeLabel: platformFee.label,
-    total,
-    creatorRef: payload.creatorRef || undefined,
-  });
+  if (isOnlinePayment) await closeEarlierUnpaidOrders(finalUserId);
 
-  // Check creator affiliate commission attribution
-  if (payload.creatorRef || couponCode) {
+  // Hold the stock now, for COD and online alike; an unpaid online order gives it back when it is closed.
+  const stockLines = orderItems.map((item) => ({
+    product: item.product,
+    variant: item.variant,
+    quantity: item.quantity,
+    name: item.name,
+  }));
+  await takeStock(stockLines);
+
+  // COD orders use up a coupon use now; it fails cleanly if the last use was just taken.
+  let couponCounted = false;
+  let order;
+  try {
+    if (couponCode && !isOnlinePayment) {
+      couponCounted = await claimCouponUse(couponCode);
+      if (!couponCounted) {
+        throw new ApiError(400, `Coupon ${couponCode} has reached its usage limit. Remove it to continue.`);
+      }
+    }
+
+    order = await Order.create({
+      user: finalUserId,
+      items: orderItems,
+      shippingAddress: finalAddress,
+      paymentInfo: {
+        provider: paymentProvider,
+        method: paymentMethod,
+        status: paymentStatus,
+      },
+      status: initialOrderStatus,
+      statusHistory: [
+        {
+          status: initialOrderStatus,
+          note: isOnlinePayment ? 'Order initiated, awaiting online payment confirmation' : 'Order placed via Cash on Delivery',
+          at: new Date(),
+        },
+      ],
+      subtotal,
+      productDiscount,
+      couponDiscount: roundedCoupon,
+      couponCode,
+      deliveryCharge,
+      tax: gst.tax,
+      cgst: gst.cgst,
+      sgst: gst.sgst,
+      igst: gst.igst,
+      cgstRate: gst.cgstRate,
+      sgstRate: gst.sgstRate,
+      igstRate: gst.igstRate,
+      gstin: deliverySettings.gstin || '',
+      gstLegalName: deliverySettings.gstLegalName || '',
+      gstLabel: gst.label,
+      gstInclusive: gst.inclusive,
+      goodsTax: gst.goodsTax,
+      chargesTax: gst.chargesTax,
+      chargesInclusive: gst.chargesInclusive,
+      goodsValueExGst: gst.goodsValueExGst,
+      platformFee: platformFee.amount,
+      platformFeeLabel: platformFee.label,
+      total,
+      couponCounted,
+      stockDeducted: true,
+      creatorRef: payload.creatorRef || undefined,
+    });
+  } catch (err) {
+    await returnStock(stockLines);
+    if (couponCounted) {
+      await Coupon.updateOne({ code: couponCode, usedCount: { $gt: 0 } }, { $inc: { usedCount: -1 } }).catch(() => {});
+    }
+    throw err;
+  }
+
+  // Creator commission: COD orders now; online orders once the payment is verified.
+  if (!isOnlinePayment && (payload.creatorRef || couponCode)) {
     attributeOrderCommission({
       order,
       creatorCode: payload.creatorRef,
@@ -339,44 +405,21 @@ async function createOrder(userId, payload) {
     }).catch((err) => console.warn('Creator attribution notice:', err.message));
   }
 
-  // Create payment record
   await Payment.create({
     order: order._id,
     user: finalUserId,
     provider: paymentProvider,
-    paymentId: order.paymentInfo.paymentId,
     method: paymentMethod,
     amount: total,
     status: 'pending',
-  }).catch(() => {});
-
-  // Reduce product inventory only for confirmed COD orders immediately.
-  // For online payments, inventory is reduced upon verified payment.
-  if (!isOnlinePayment) {
-    for (const item of orderItems) {
-      if (item.product) {
-        await decrementAndNotify({
-          productId: item.product,
-          quantity: item.quantity,
-          variantSize: item.variant?.size,
-        }).catch(() => {});
-      }
-    }
-  }
+  }).catch((err) => console.warn('Payment record notice:', err.message));
 
   // Clear cart only if this was an immediate success (e.g. COD)
   if (!isOnlinePayment) {
-    if (cart) {
-      cart.items = [];
-      cart.coupon = null;
-      await cart.save().catch(() => {});
-    }
-    if (finalUserId) {
-      await Cart.findOneAndUpdate(
-        { user: finalUserId },
-        { $set: { items: [], coupon: null } }
-      ).catch(() => {});
-    }
+    await Cart.findOneAndUpdate(
+      { user: finalUserId },
+      { $set: { items: [], coupon: null } }
+    ).catch(() => {});
 
     // Create user notification for COD
     const receiptEmail = await resolveCustomerEmail(order);
@@ -402,7 +445,7 @@ async function createOrder(userId, payload) {
         itemCount: orderItems.length,
         paymentMethod,
         paymentStatus,
-        address: `${finalAddress?.line1 || ''}, ${finalAddress?.city || ''}, ${finalAddress?.state || ''} - ${finalAddress?.postalCode || ''}`,
+        address: `${finalAddress?.line1 || ''}, ${finalAddress?.city || ''}, ${finalAddress?.state || ''} - ${finalAddress?.pincode || ''}`,
         viewUrl: `${process.env.ADMIN_URL || 'http://localhost:5174'}/orders/${order._id}`,
       }),
       text: `New COD order #${order.orderNumber || order._id} for ₹${total} by ${finalAddress?.fullName || 'Customer'}`,
@@ -410,13 +453,13 @@ async function createOrder(userId, payload) {
 
     // Send customer order confirmation email for COD / placed order
     trySendCustomerOrderEmail(order, 'confirmation');
-  }
 
-  // Auto-push order to Shiprocket if enabled in settings
-  if (deliverySettings?.shiprocketEnabled && deliverySettings?.shiprocketAutoCreateOrder) {
-    shiprocketService.createShiprocketOrder(order._id).catch((err) => {
-      console.warn('Auto Shiprocket order creation error for order', order._id, err.message);
-    });
+    // Auto-push to Shiprocket if enabled. Online orders are pushed once they are paid.
+    if (deliverySettings?.shiprocketEnabled && deliverySettings?.shiprocketAutoCreateOrder) {
+      shiprocketService.createShiprocketOrder(order._id).catch((err) => {
+        console.warn('Auto Shiprocket order creation error for order', order._id, err.message);
+      });
+    }
   }
 
   // Real-time broadcast for Admin dashboard orders list & badge
@@ -435,8 +478,9 @@ async function createOrder(userId, payload) {
 }
 
 async function listUserOrders(userId, query = {}) {
-  const { page = 1, limit = 10 } = query;
-  const skip = (Number(page) - 1) * Number(limit);
+  const page = Math.max(1, Math.floor(Number(query.page)) || 1);
+  const limit = Math.min(50, Math.max(1, Math.floor(Number(query.limit)) || 10));
+  const skip = (page - 1) * limit;
 
   const total = await Order.countDocuments({ user: userId });
   const orders = await Order.find({ user: userId })
@@ -501,10 +545,11 @@ function buildAdminOrderFilter({ status, search, period = 'today', payment } = {
   }
 
   if (search) {
+    const pattern = escapeRegex(String(search).trim().slice(0, 100));
     filter.$or = [
-      { orderNumber: { $regex: search, $options: 'i' } },
-      { 'shippingAddress.fullName': { $regex: search, $options: 'i' } },
-      { 'shippingAddress.phone': { $regex: search, $options: 'i' } },
+      { orderNumber: { $regex: pattern, $options: 'i' } },
+      { 'shippingAddress.fullName': { $regex: pattern, $options: 'i' } },
+      { 'shippingAddress.phone': { $regex: pattern, $options: 'i' } },
     ];
   }
 
@@ -518,16 +563,10 @@ async function adminOrderKpis(filter) {
       $group: {
         _id: null,
         orders: { $sum: 1 },
-        revenue: {
-          $sum: {
-            $cond: [{ $in: ['$status', ['cancelled', 'refunded']] }, 0, '$total'],
-          },
-        },
-        saleOrders: {
-          $sum: {
-            $cond: [{ $in: ['$status', ['cancelled', 'refunded']] }, 0, 1],
-          },
-        },
+        // Paid online + COD orders, not cancelled/returned/refunded, minus refunds.
+        revenue: { $sum: { $cond: [IS_SALE, NET_REVENUE, 0] } },
+        gst: { $sum: { $cond: [IS_SALE, { $ifNull: ['$tax', 0] }, 0] } },
+        saleOrders: { $sum: { $cond: [IS_SALE, 1, 0] } },
         paid: { $sum: { $cond: [{ $eq: ['$paymentInfo.status', 'paid'] }, 1, 0] } },
         pendingPayment: { $sum: { $cond: [{ $eq: ['$paymentInfo.status', 'pending'] }, 1, 0] } },
         delivered: { $sum: { $cond: [{ $eq: ['$status', 'delivered'] }, 1, 0] } },
@@ -536,11 +575,14 @@ async function adminOrderKpis(filter) {
   ]);
 
   const orders = stats?.orders || 0;
-  const revenue = stats?.revenue || 0;
+  const revenue = Math.round(stats?.revenue || 0);
   const saleOrders = stats?.saleOrders || 0;
+  const gst = Math.round(stats?.gst || 0);
   return {
     orders,
     revenue,
+    gst,
+    revenueExGst: Math.max(0, revenue - gst),
     avgOrderValue: saleOrders ? Math.round(revenue / saleOrders) : 0,
     paid: stats?.paid || 0,
     pendingPayment: stats?.pendingPayment || 0,
@@ -576,10 +618,12 @@ async function attachItemReturns(orders) {
 }
 
 async function listAdminOrders(query = {}) {
-  const { status, search, payment, period = 'today', page = 1, limit = 20 } = query;
+  const { status, search, payment, period = 'today' } = query;
+  const page = Math.max(1, Math.floor(Number(query.page)) || 1);
+  const limit = Math.min(100, Math.max(1, Math.floor(Number(query.limit)) || 20));
   const filter = buildAdminOrderFilter({ status, search, period, payment });
 
-  const skip = (Number(page) - 1) * Number(limit);
+  const skip = (page - 1) * limit;
   const [total, orders, kpis, overdueCount] = await Promise.all([
     Order.countDocuments(filter),
     Order.find(filter)
@@ -607,7 +651,7 @@ async function listAdminOrders(query = {}) {
 
 async function getById(id, user) {
   const query = { _id: id };
-  if (user.role !== 'admin') {
+  if (!isAdmin(user)) {
     query.user = user.id;
   }
 
@@ -619,163 +663,33 @@ async function getById(id, user) {
   return attachItemReturns(order);
 }
 
-async function updateStatus(id, { status, note, trackingNumber }) {
-  const order = await Order.findById(id);
-  if (!order) throw new ApiError(404, 'Order not found');
-
-  const validStatuses = [
-    'placed',
-    'pending',
-    'confirmed',
-    'processing',
-    'packed',
-    'shipped',
-    'out_for_delivery',
-    'delivered',
-    'cancelled',
-    'returned',
-    'refunded',
-  ];
-
-  if (!validStatuses.includes(status)) {
-    throw new ApiError(400, 'Invalid status');
-  }
-
-  order.status = status;
-  if (status === 'delivered') {
-    if (order.paymentInfo.provider === 'cod') {
-      order.paymentInfo.status = 'paid';
-      await Payment.findOneAndUpdate({ order: id }, { status: 'success' });
-    }
-    // Confirm creator commission upon successful delivery
-    confirmOrderCommission(order._id).catch((err) =>
-      console.warn('Commission confirmation notice:', err.message)
-    );
-  } else if (['cancelled', 'returned', 'refunded'].includes(status)) {
-    if (order.paymentInfo) {
-      if (order.paymentInfo.status === 'pending' || order.paymentInfo.provider === 'cod') {
-        order.paymentInfo.status = 'cancelled';
-      }
-    }
-    // Reverse creator commission if order is cancelled, returned or refunded
-    reverseOrderCommission(order._id, note || `Order marked as ${status}`).catch((err) =>
-      console.warn('Commission reversal notice:', err.message)
-    );
-  }
-
-  order.statusHistory.push({
-    status,
-    note: note || `Order marked as ${status.replace(/_/g, ' ')}`,
-    at: new Date(),
-  });
-
-  await order.save();
-
-  // Notify user
-  await Notification.create({
-    user: order.user,
-    type: 'order',
-    title: `Order Status: ${status.replace(/_/g, ' ').toUpperCase()}`,
-    message: `Your order #${order.orderNumber} is now ${status.replace(/_/g, ' ')}. ${note || ''}`,
-  }).catch(() => {});
-
-  // Email the customer for every status change.
-  trySendCustomerOrderEmail(order, 'status_update', {
-    status,
-    trackingNumber: trackingNumber || order.shiprocket?.awbCode || order.trackingNumber,
-    trackingUrl: order.shiprocket?.trackingUrl || null,
-  });
-
-  // Real-time Push to user & live tracking room
-  try {
-    emitUserEvent(String(order.user), 'order_status_updated', {
-      orderId: order._id,
-      orderNumber: order.orderNumber,
-      status,
-      note,
-      updatedAt: new Date().toISOString(),
-    });
-    emitOrderEvent(String(order._id), 'order_tracking_updated', {
-      orderId: order._id,
-      status,
-      note,
-      statusHistory: order.statusHistory,
-    });
-  } catch (_) {}
-
-  // If status is updated to confirmed/processing/shipped/out_for_delivery and not yet in Shiprocket, auto-push
-  if (['confirmed', 'processing', 'packed', 'shipped', 'out_for_delivery'].includes(status) && !order.shiprocket?.orderId) {
-    shiprocketService.createShiprocketOrder(order._id).catch((err) => {
-      console.warn('Auto Shiprocket push on updateStatus error:', err.message);
-    });
-  }
-
+async function updateStatus(id, { status, note, trackingNumber } = {}) {
+  const { changeOrderStatus } = require('./orderStatus');
+  const { order } = await changeOrderStatus(id, status, { note, trackingNumber, source: 'admin' });
   return withOverdue(order);
 }
 
-async function cancelOrder(id, user, { reason = 'Cancelled by user' }) {
+async function cancelOrder(id, user, { reason = 'Cancelled by user' } = {}) {
+  const admin = isAdmin(user);
   const query = { _id: id };
-  if (user.role !== 'admin') {
-    query.user = user.id;
-  }
+  if (!admin) query.user = user.id;
 
   const order = await Order.findOne(query);
   if (!order) throw new ApiError(404, 'Order not found');
+  if (order.status === 'cancelled') throw new ApiError(400, 'This order is already cancelled.');
 
   const cancellable = ['placed', 'pending', 'confirmed', 'processing'];
-  if (!cancellable.includes(order.status) && user.role !== 'admin') {
+  if (!admin && !cancellable.includes(order.status)) {
     throw new ApiError(400, `Order cannot be cancelled in "${order.status}" status`);
   }
 
-  order.status = 'cancelled';
-  order.cancelReason = reason;
-  if (order.paymentInfo) {
-    if (order.paymentInfo.status === 'pending' || order.paymentInfo.provider === 'cod' || (order.paymentInfo.method && order.paymentInfo.method.toLowerCase().includes('cash'))) {
-      order.paymentInfo.status = 'cancelled';
-    } else if (order.paymentInfo.status === 'paid') {
-      order.paymentInfo.status = 'refund_pending';
-    }
-  }
-  order.statusHistory.push({
-    status: 'cancelled',
+  const { changeOrderStatus } = require('./orderStatus');
+  await changeOrderStatus(order, 'cancelled', {
     note: `Order cancelled: ${reason}`,
-    at: new Date(),
+    source: admin ? 'admin' : 'customer',
   });
-
-  // Reverse creator commission if order is cancelled
-  reverseOrderCommission(order._id, reason).catch((err) =>
-    console.warn('Commission reversal on cancel notice:', err.message)
-  );
-
-  // Restore inventory
-  for (const item of order.items) {
-    await Product.findByIdAndUpdate(item.product, {
-      $inc: { stock: item.quantity },
-    });
-    if (item.variant?.size) {
-      await Product.updateOne(
-        { _id: item.product, 'variants.size': item.variant.size },
-        { $inc: { 'variants.$.stock': item.quantity } }
-      ).catch(() => {});
-    }
-  }
-
+  order.cancelReason = reason;
   await order.save();
-
-  // Cancel order in Shiprocket if previously pushed
-  if (order.shiprocket?.orderId) {
-    shiprocketService.cancelShiprocketOrder(order._id).catch((err) => {
-      console.warn('Shiprocket cancellation notice:', err.message);
-    });
-  }
-
-  // Notify User
-  await Notification.create({
-    user: order.user,
-    type: 'order',
-    title: 'Order Cancelled',
-    message: `Your order #${order.orderNumber} has been cancelled.`,
-  }).catch(() => {});
 
   // Notify Admins about cancelled order
   notifyAdmins({
@@ -786,8 +700,9 @@ async function cancelOrder(id, user, { reason = 'Cancelled by user' }) {
         <h2 style="color:#e11d48;margin-top:0">⚠️ Order Cancelled</h2>
         <div style="background:#fff1f2;border-left:4px solid #e11d48;padding:12px 16px;margin:16px 0;border-radius:4px">
           <p style="margin:4px 0"><strong>Order Number:</strong> #${order.orderNumber || String(order._id).slice(-6).toUpperCase()}</p>
-          <p style="margin:4px 0"><strong>Reason:</strong> ${reason}</p>
+          <p style="margin:4px 0"><strong>Reason:</strong> ${String(reason).replace(/[<>&]/g, '')}</p>
           <p style="margin:4px 0"><strong>Total Amount:</strong> ₹${(order.total || 0).toLocaleString('en-IN')}</p>
+          <p style="margin:4px 0"><strong>Payment:</strong> ${String(order.paymentInfo?.status || '').replace(/_/g, ' ')}</p>
         </div>
         <a href="${process.env.ADMIN_URL || 'http://localhost:5174'}/orders/${order._id}" style="display:inline-block;padding:10px 18px;background:#e11d48;color:#ffffff;text-decoration:none;border-radius:6px;font-weight:600;font-size:13px">
           View Order
@@ -796,9 +711,6 @@ async function cancelOrder(id, user, { reason = 'Cancelled by user' }) {
     `,
     text: `Order #${order.orderNumber || order._id} was cancelled. Reason: ${reason}`,
   }).catch(() => {});
-
-  // Send customer order cancellation email
-  trySendCustomerOrderEmail(order, 'status_update', { status: 'cancelled' });
 
   return order;
 }

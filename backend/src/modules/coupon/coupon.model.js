@@ -12,6 +12,8 @@ const couponSchema = new mongoose.Schema(
     usageLimit: { type: Number, default: 0 },
     usedCount: { type: Number, default: 0 },
     isActive: { type: Boolean, default: true },
+    // Set on creator audience coupons, so a store coupon is never taken over by a creator.
+    creator: { type: mongoose.Schema.Types.ObjectId, ref: 'Creator' },
   },
   { timestamps: true }
 );

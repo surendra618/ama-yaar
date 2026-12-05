@@ -188,7 +188,7 @@ export default function OrdersListPage() {
 
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
         <StatCard icon={ShoppingBag} tone="indigo" label="Orders" value={kpis?.orders ?? 0} subtext={periodLabel} />
-        <StatCard icon={IndianRupee} tone="emerald" label="Revenue" value={`₹${(kpis?.revenue || 0).toLocaleString('en-IN')}`} subtext="Excludes cancelled" />
+        <StatCard icon={IndianRupee} tone="emerald" label="Revenue" value={`₹${(kpis?.revenue || 0).toLocaleString('en-IN')}`} subtext={`incl. ₹${(kpis?.gst || 0).toLocaleString('en-IN')} GST · paid & COD, after refunds`} />
         <StatCard icon={Receipt} tone="purple" label="Avg order" value={`₹${(kpis?.avgOrderValue || 0).toLocaleString('en-IN')}`} subtext={periodLabel} />
         <StatCard icon={CreditCard} tone="amber" label="Paid" value={kpis?.paid ?? 0} subtext={`${kpis?.pendingPayment ?? 0} payment pending`} />
         <StatCard icon={Truck} tone="rose" label="Delivered" value={kpis?.delivered ?? 0} subtext={periodLabel} />

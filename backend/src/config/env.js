@@ -27,10 +27,13 @@ module.exports = {
     apiKey: process.env.CLOUDINARY_API_KEY,
     apiSecret: process.env.CLOUDINARY_API_SECRET,
   },
-  paymentMode: (process.env.PAYMENT_MODE || 'fake').toLowerCase(),
+  // Test payments are only the default outside production; production takes real payments
+  // unless PAYMENT_MODE=fake is set on purpose.
+  paymentMode: (process.env.PAYMENT_MODE || (isProd ? 'live' : 'fake')).trim().toLowerCase(),
   razorpay: {
     keyId: process.env.RAZORPAY_KEY_ID || '',
     keySecret: process.env.RAZORPAY_KEY_SECRET || '',
+    webhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET || '',
   },
   smtp: {
     host: process.env.SMTP_HOST ? process.env.SMTP_HOST.trim() : undefined,

@@ -36,13 +36,14 @@ import {
 } from '../../account/accountSlice';
 import { fetchCart, resetCart, clearCart, closeDrawer, applyCoupon, removeCoupon } from '../../cart/cartSlice';
 import { isCreatorPromoCode, setCreatorPromoActive } from '../../creators/creatorPromo';
-import { calculateGst, sellingPriceInclTax } from '../../../utils/gst';
+import { calculateGst, sellingPriceInclTax, chargesTaxAdded } from '../../../utils/gst';
 import { createOrder } from '../../orders/ordersSlice';
 import Loader from '../../../components/Loader';
 import AuthPopupModal from '../../../components/AuthPopupModal';
 import ReceiptReadyPopup from '../../orders/components/ReceiptReadyPopup';
 import { downloadOrderReceipt } from '../../orders/downloadReceipt';
 import toast from '../../../utils/toast';
+import { readCreatorRef, clearCreatorRef } from '../../creators/creatorPromo';
 import { getMediaUrl, getFallbackForName } from '../../../utils/mediaUrl';
 
 export default function CheckoutPage() {
@@ -416,10 +417,7 @@ export default function CheckoutPage() {
     }
 
     const selectedAddr = addresses.find((a) => a._id === selectedAddressId);
-    let creatorRef = undefined;
-    try {
-      creatorRef = localStorage.getItem('ay_creator_ref') || undefined;
-    } catch (_) {}
+    const creatorRef = readCreatorRef();
 
     const orderRes = await dispatch(
       createOrder({
@@ -443,6 +441,7 @@ export default function CheckoutPage() {
     const createdOrder = orderRes.payload;
 
     if (paymentMethod === 'COD') {
+      clearCreatorRef();
       dispatch(resetCart());
       dispatch(clearCart());
       setStep(3); // Direct COD success
@@ -460,9 +459,9 @@ export default function CheckoutPage() {
 
       let rzpData = null;
       try {
+        // The server sets the amount from the order itself.
         const { data: rzpRes } = await api.post('/payments/create-order', {
-          amount: createdOrder.total,
-          receipt: `order_${createdOrder._id}`,
+          orderId: createdOrder._id,
         });
         rzpData = rzpRes.data || rzpRes;
       } catch (payErr) {
@@ -488,8 +487,10 @@ export default function CheckoutPage() {
             method: `${method} (Test Mode)`,
           });
         } catch (vErr) {
-          console.error('Mock verification error:', vErr);
+          setOrderError(vErr.response?.data?.message || 'We could not confirm the test payment. Please try again.');
+          return;
         }
+        clearCreatorRef();
         dispatch(resetCart());
         dispatch(clearCart());
         setStep(3);
@@ -499,7 +500,7 @@ export default function CheckoutPage() {
 
 
       const options = {
-        key: rzpData.keyId || 'rzp_live_U00eTD8bUufKVi',
+        key: rzpData.keyId,
         amount: rzpData.amount,
         currency: rzpData.currency || 'INR',
         name: 'AMA YAAR',
@@ -514,7 +515,15 @@ export default function CheckoutPage() {
               orderId: createdOrder._id,
               method,
             });
-          } catch (_) {}
+          } catch (_) {
+            // Do not show a confirmation we could not check. If Razorpay took the money,
+            // the order is confirmed automatically within a few minutes.
+            setOrderError(
+              `We could not confirm your payment yet. If money was deducted, order #${createdOrder.orderNumber} will be confirmed automatically within a few minutes. You can check it under My Orders.`
+            );
+            return;
+          }
+          clearCreatorRef();
           dispatch(resetCart());
           dispatch(clearCart());
           setStep(3);
@@ -1130,6 +1139,7 @@ export default function CheckoutPage() {
                 <span className="text-black font-bold">₹{sellingPriceInclTax({
                   subtotal: summary.subtotal,
                   gstInclusive: gstPreview ? gstPreview.inclusive : summary.gstInclusive,
+                  goodsTax: gstPreview ? gstPreview.goodsTax : summary.goodsTax,
                   taxAdded: gstPreview ? gstPreview.taxAdded : summary.taxAdded,
                   tax: gstPreview ? gstPreview.tax : summary.tax,
                 }).toLocaleString('en-IN')}</span>
@@ -1148,6 +1158,12 @@ export default function CheckoutPage() {
                 <div className="flex justify-between">
                   <span>{summary.platformFeeLabel || 'Platform fee'}</span>
                   <span>₹{summary.platformFee?.toLocaleString('en-IN')}</span>
+                </div>
+              )}
+              {chargesTaxAdded(gstPreview || summary) > 0 && (
+                <div className="flex justify-between">
+                  <span>GST on delivery &amp; fees</span>
+                  <span>₹{chargesTaxAdded(gstPreview || summary).toLocaleString('en-IN')}</span>
                 </div>
               )}
               <div className="flex justify-between pt-3 border-t border-neutral-200 text-black">

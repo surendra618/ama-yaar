@@ -12,6 +12,13 @@ const orderSchema = new mongoose.Schema(
         variant: { size: String, color: String },
         quantity: { type: Number, required: true, min: 1 },
         price: { type: Number, required: true },
+        // GST snapshot at the time of the order (per line, after the line's share of the coupon).
+        hsnCode: { type: String },
+        gstRate: { type: Number },
+        taxableValue: { type: Number },
+        taxAmount: { type: Number },
+        // What the customer paid for this line (goods only, excluding delivery and fees).
+        netPaid: { type: Number },
       },
     ],
     shippingAddress: {
@@ -29,7 +36,13 @@ const orderSchema = new mongoose.Schema(
       provider: { type: String, enum: ['razorpay', 'cashfree', 'cod', 'card', 'upi', 'netbanking'], default: 'cod' },
       paymentId: { type: String },
       method: { type: String, default: 'Cash on Delivery' },
-      status: { type: String, enum: ['pending', 'paid', 'failed', 'refunded'], default: 'pending' },
+      status: { type: String, enum: ['pending', 'paid', 'failed', 'refunded', 'refund_pending', 'cancelled'], default: 'pending' },
+      // The Razorpay order this order is paid through, and its amount in paise.
+      gatewayOrderId: { type: String, index: true },
+      gatewayAmount: { type: Number },
+      paidAt: { type: Date },
+      refundId: { type: String },
+      refundError: { type: String },
     },
     status: {
       type: String,
@@ -59,6 +72,11 @@ const orderSchema = new mongoose.Schema(
     productDiscount: { type: Number, default: 0 },
     couponDiscount: { type: Number, default: 0 },
     couponCode: { type: String },
+    // True once this order has used up one of the coupon's uses (COD at placement, online after payment).
+    couponCounted: { type: Boolean, default: false },
+    // True while this order holds stock (taken when placed, given back when cancelled).
+    // Not set on older orders: see wasStockDeducted() in product/stock.js.
+    stockDeducted: { type: Boolean },
     deliveryCharge: { type: Number, default: 0 },
     platformFee: { type: Number, default: 0 },
     platformFeeLabel: { type: String, default: 'Platform fee' },
@@ -73,6 +91,15 @@ const orderSchema = new mongoose.Schema(
     gstLegalName: { type: String, default: '' },
     gstLabel: { type: String, default: '' },
     gstInclusive: { type: Boolean, default: false },
+    // Split of `tax`: GST on goods vs GST on delivery and platform fee.
+    goodsTax: { type: Number },
+    chargesTax: { type: Number },
+    // Delivery and platform fee amounts include their GST (tax-inclusive mode).
+    chargesInclusive: { type: Boolean },
+    // Goods value after coupon and without GST: the base for creator commission.
+    goodsValueExGst: { type: Number },
+    // Money already given back (returns and cancellations), so nothing is refunded twice.
+    refundedAmount: { type: Number, default: 0 },
     total: { type: Number, required: true },
     creatorRef: { type: String, uppercase: true, trim: true }, // creator referral code
     cancelReason: { type: String },

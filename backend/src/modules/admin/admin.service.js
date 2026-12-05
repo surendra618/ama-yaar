@@ -1,4 +1,5 @@
 const Order = require('../order/order.model');
+const { SALE_MATCH, NET_REVENUE } = require('../order/revenue');
 const User = require('../user/user.model');
 const Product = require('../product/product.model');
 const ReturnRequest = require('../returnRequest/returnRequest.model');
@@ -31,8 +32,15 @@ async function getDashboardStats() {
     Banner.countDocuments(),
     Order.countDocuments(),
     Order.aggregate([
-      { $match: { status: { $nin: ['cancelled'] } } },
-      { $group: { _id: null, totalRevenue: { $sum: '$total' } } },
+      { $match: SALE_MATCH },
+      {
+        $group: {
+          _id: null,
+          totalRevenue: { $sum: NET_REVENUE },
+          totalGst: { $sum: { $ifNull: ['$tax', 0] } },
+          saleOrders: { $sum: 1 },
+        },
+      },
     ]),
     Order.aggregate([
       { $group: { _id: '$status', count: { $sum: 1 } } },
@@ -61,7 +69,9 @@ async function getDashboardStats() {
     ]),
   ]);
 
-  const totalRevenue = revenueAgg[0]?.totalRevenue || 0;
+  const totalRevenue = Math.round(revenueAgg[0]?.totalRevenue || 0);
+  const totalGst = Math.round(revenueAgg[0]?.totalGst || 0);
+  const saleOrders = revenueAgg[0]?.saleOrders || 0;
 
   // Build status map
   const orderStatusMap = {
@@ -118,6 +128,8 @@ async function getDashboardStats() {
   return {
     kpis: {
       totalRevenue,
+      totalGst,
+      revenueExGst: Math.max(0, totalRevenue - totalGst),
       totalOrders,
       totalProducts,
       totalCategories,
@@ -126,7 +138,7 @@ async function getDashboardStats() {
       totalUsers,
       pendingReturns,
       activeOrders: (orderStatusMap.placed || 0) + (orderStatusMap.confirmed || 0) + (orderStatusMap.processing || 0) + (orderStatusMap.shipped || 0),
-      avgOrderValue: totalOrders > 0 ? Math.round(totalRevenue / totalOrders) : 0,
+      avgOrderValue: saleOrders > 0 ? Math.round(totalRevenue / saleOrders) : 0,
     },
     orderStatusMap,
     chartData,

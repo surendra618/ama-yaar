@@ -1,48 +1,25 @@
 const Cart = require('./cart.model');
 const Product = require('../product/product.model');
 const Coupon = require('../coupon/coupon.model');
+const { Creator } = require('../creator/creator.model');
 const ApiError = require('../../utils/ApiError');
+const { resolveItemPrice, getAvailableStock } = require('../product/stock');
 const settingService = require('../setting/setting.service');
 const { calculateGst } = require('../../utils/gst');
-
-function resolveItemPrice(product, variant = {}) {
-  if (!product) return 0;
-  if (variant?.color && Array.isArray(product.colorOptions) && product.colorOptions.length > 0) {
-    const matchedColor = product.colorOptions.find(
-      (c) => c && c.name && String(c.name).trim().toLowerCase() === String(variant.color).trim().toLowerCase()
-    );
-    if (matchedColor && matchedColor.price !== undefined && matchedColor.price !== null && Number(matchedColor.price) > 0) {
-      return Number(matchedColor.price);
-    }
-  }
-  return Number(product.price) || 0;
-}
-
-function getAvailableStock(product, variant = {}) {
-  if (!product) return 0;
-  if (variant && (variant.size || variant.color) && Array.isArray(product.variants) && product.variants.length > 0) {
-    const matched = product.variants.find((v) => {
-      const matchSize = !variant.size || String(v.size || '').trim().toUpperCase() === String(variant.size || '').trim().toUpperCase();
-      const matchColor = !variant.color || String(v.color || '').trim().toLowerCase() === String(variant.color || '').trim().toLowerCase();
-      return matchSize && matchColor;
-    });
-    if (matched && matched.stock !== undefined) {
-      return Math.max(0, Number(matched.stock) || 0);
-    }
-  }
-  return Math.max(0, Number(product.stock) || 0);
-}
 
 async function calculateSummary(cart, customSettings) {
   let subtotal = 0;
   let mrpTotal = 0;
 
   const items = cart.items
-    .filter((item) => item.product) // filter out any deleted products
+    // Deleted, hidden or archived products are not counted (checkout removes them from the cart).
+    .filter((item) => item.product && item.product.isActive !== false && !item.product.isDeleted)
     .map((item) => {
       const p = item.product;
-      const price = item.price || resolveItemPrice(p, item.variant);
-      const mrp = p.mrp || price;
+      // Always the current catalog price, so the cart matches what the order will charge.
+      const price = resolveItemPrice(p, item.variant);
+      // MRP below the selling price would show negative savings.
+      const mrp = Math.max(Number(p.mrp) || 0, price);
       const availableStock = getAvailableStock(p, item.variant);
       const itemSubtotal = price * item.quantity;
       const itemMrpTotal = mrp * item.quantity;
@@ -62,6 +39,8 @@ async function calculateSummary(cart, customSettings) {
           stock: p.stock,
           brand: p.brand,
           variants: p.variants,
+          gstTreatment: p.gstTreatment,
+          gstRate: p.gstRate,
         },
         variant: item.variant,
         quantity: item.quantity,
@@ -107,15 +86,16 @@ async function calculateSummary(cart, customSettings) {
     }
   }
 
+  const roundedCoupon = Math.round(couponDiscount);
   const threshold = deliverySettings?.freeDeliveryThreshold ?? 500;
-  const isFreeThreshold = deliverySettings?.isFreeDeliveryEnabled !== false && subtotal >= threshold;
-  const isCouponFree = cart.coupon?.discountType === 'freeDelivery';
+  // Free delivery is judged on what the customer pays for the goods, after the coupon.
+  const isFreeThreshold = deliverySettings?.isFreeDeliveryEnabled !== false && (subtotal - roundedCoupon) >= threshold;
+  const isCouponFree = couponDetails?.discountType === 'freeDelivery';
   const feeActive = deliverySettings?.isDeliveryFeeActive !== false;
   const baseCharge = feeActive ? (deliverySettings?.deliveryCharge ?? 49) : 0;
 
   const isFreeDelivery = !feeActive || isFreeThreshold || isCouponFree;
   const deliveryCharge = items.length === 0 || isFreeDelivery ? 0 : baseCharge;
-  const roundedCoupon = Math.round(couponDiscount);
   const platformFee = settingService.computePlatformFee(
     deliverySettings,
     Math.max(0, subtotal - roundedCoupon),
@@ -151,6 +131,9 @@ async function calculateSummary(cart, customSettings) {
       isFreeDelivery,
       tax: gst.tax,
       taxAdded: gst.taxAdded,
+      goodsTax: gst.goodsTax,
+      chargesTax: gst.chargesTax,
+      chargesInclusive: gst.chargesInclusive,
       cgst: gst.cgst,
       sgst: gst.sgst,
       igst: gst.igst,
@@ -172,6 +155,12 @@ async function calculateSummary(cart, customSettings) {
         gstIgstAbove: deliverySettings.gstIgstAbove,
         gstOnDelivery: deliverySettings.gstOnDelivery,
         gstOnPlatformFee: deliverySettings.gstOnPlatformFee,
+        gstSlabBasis: deliverySettings.gstSlabBasis,
+        gstChargesInclusive: deliverySettings.gstChargesInclusive,
+        gstDeliveryRateMode: deliverySettings.gstDeliveryRateMode,
+        gstDeliveryRate: deliverySettings.gstDeliveryRate,
+        gstPlatformFeeRateMode: deliverySettings.gstPlatformFeeRateMode,
+        gstPlatformFeeRate: deliverySettings.gstPlatformFeeRate,
       },
       platformFee: platformFee.amount,
       platformFeeLabel: platformFee.label,
@@ -312,12 +301,19 @@ async function applyCoupon(userId, { code }) {
     throw new ApiError(400, 'Coupon usage limit reached');
   }
 
+  // Creators cannot discount their own purchases with their audience coupon.
+  if (await Creator.exists({ user: userId, couponCode: coupon.code })) {
+    throw new ApiError(400, 'You cannot use your own creator coupon.');
+  }
+
   let cart = await Cart.findOne({ user: userId }).populate('items.product');
   if (!cart || cart.items.length === 0) {
     throw new ApiError(400, 'Cart is empty');
   }
 
-  const subtotal = cart.items.reduce((acc, item) => acc + (item.price || item.product?.price || 0) * item.quantity, 0);
+  const subtotal = cart.items
+    .filter((item) => item.product && item.product.isActive !== false && !item.product.isDeleted)
+    .reduce((acc, item) => acc + resolveItemPrice(item.product, item.variant) * item.quantity, 0);
   if (coupon.minOrderValue && subtotal < coupon.minOrderValue) {
     throw new ApiError(400, `Minimum order value of ₹${coupon.minOrderValue} required for this coupon`);
   }

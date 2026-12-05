@@ -118,8 +118,8 @@ export default function DashboardPage() {
           tone="emerald"
           label="Total Revenue"
           value={`₹${totalRev.toLocaleString('en-IN')}`}
-          trend={totalRev > 0 ? '+100%' : '₹0'}
-          subtext="Updated live today"
+          trend={`incl. ₹${(kpis?.totalGst || 0).toLocaleString('en-IN')} GST`}
+          subtext="Paid & COD orders, after refunds"
         />
         <StatCard
           icon={ShoppingBag}

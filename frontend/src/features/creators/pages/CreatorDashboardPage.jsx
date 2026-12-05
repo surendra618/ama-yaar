@@ -459,7 +459,7 @@ export default function CreatorDashboardPage() {
               {couponStatus.usageLimit > 0
                 ? `${couponStatus.remaining ?? 0} of ${couponStatus.usageLimit} uses left. `
                 : ''}
-              Customers receive a discount at checkout. You earn {creator?.commissionRate || 10}% after the order is delivered and the return window ends.
+              Customers receive a discount at checkout. You earn {creator?.commissionRate ?? 10}% after the order is delivered and the return window ends.
             </p>
           </div>
         </div>
@@ -498,6 +498,9 @@ export default function CreatorDashboardPage() {
             <p className="text-2xl font-black text-amber-400 mt-1">₹{(wallet.available || 0).toLocaleString('en-IN')}</p>
             <p className="text-[11px] text-neutral-400 mt-2">Minimum payout ₹{minPayoutAmount.toLocaleString('en-IN')}</p>
             <p className="text-[10px] text-neutral-500 mt-1">Earned after delivery and the return window. Minimum payout is ₹{minPayoutAmount.toLocaleString('en-IN')}.</p>
+            {(wallet.available || 0) < 0 && (
+              <p className="text-[10px] text-rose-400 mt-1">An order you were already paid for was returned. This amount comes off your next earnings.</p>
+            )}
           </div>
 
           <div className="rounded-2xl border border-neutral-800 bg-neutral-900/40 p-5">
@@ -728,7 +731,7 @@ export default function CreatorDashboardPage() {
           <div className="max-w-md w-full rounded-3xl border border-neutral-800 bg-neutral-900 p-6 space-y-4">
             <h3 className="text-base font-black uppercase tracking-wide text-white">Bank &amp; UPI Details</h3>
             <p className="text-xs text-neutral-400">
-              Your payout details are encrypted and securely stored for transfer settlements.
+              Your payout details are used only to send your creator payouts.
             </p>
 
             <form onSubmit={handleSaveBank} className="space-y-3">

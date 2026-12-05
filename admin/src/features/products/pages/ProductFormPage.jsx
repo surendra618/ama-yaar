@@ -202,6 +202,7 @@ const emptyForm = {
   exchangeDays: 7,
   gstTreatment: 'slab',
   gstRate: 0,
+  hsnCode: '',
   modelInfo: '',
   sizeChartType: 'default',
   sizeChartImage: '',
@@ -398,6 +399,7 @@ export default function ProductFormPage() {
         exchangeDays: current.exchangeDays ?? 7,
         gstTreatment: current.gstTreatment || 'slab',
         gstRate: current.gstRate ?? 0,
+        hsnCode: current.hsnCode || '',
         modelInfo: current.modelInfo || '',
         sizeChartType: current.sizeChartType || 'default',
         sizeChartImage: current.sizeChartImage || '',
@@ -777,6 +779,7 @@ export default function ProductFormPage() {
       exchangeDays: form.exchangeDays ? Number(form.exchangeDays) : 7,
       gstTreatment: ['exempt', 'fixed', 'slab'].includes(form.gstTreatment) ? form.gstTreatment : 'slab',
       gstRate: Number(form.gstRate) || 0,
+      hsnCode: String(form.hsnCode || '').replace(/\D/g, '').slice(0, 8),
       customSizeChart: Array.isArray(form.customSizeChart)
         ? form.customSizeChart
             .filter((r) => r.size && r.size.trim())
@@ -1129,8 +1132,22 @@ export default function ProductFormPage() {
                   <option value="fixed">Fixed rate</option>
                 </select>
                 <p className="text-[10px] text-slate-500 mt-1">
-                  Slab uses the store rates on the selling price of one piece. Exempt goods are not taxed.
+                  Slab uses the store rates on the value of one piece (see Settings for how the slab is judged). Exempt goods are not taxed.
                 </p>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">HSN code</label>
+                <input
+                  type="text"
+                  name="hsnCode"
+                  inputMode="numeric"
+                  maxLength={8}
+                  value={form.hsnCode || ''}
+                  onChange={handleChange}
+                  placeholder="e.g. 6109"
+                  className="w-full rounded-md border border-slate-300 px-3.5 py-2 text-xs font-bold text-slate-900 focus:border-black focus:outline-none"
+                />
+                <p className="text-[10px] text-slate-500 mt-1">Printed on GST invoices for this product.</p>
               </div>
               {form.gstTreatment === 'fixed' && (
                 <div>

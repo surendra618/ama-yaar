@@ -118,6 +118,21 @@ async function updateDeliverySettings(data = {}) {
   });
   if (data.gstOnDelivery !== undefined) update.gstOnDelivery = Boolean(data.gstOnDelivery);
   if (data.gstOnPlatformFee !== undefined) update.gstOnPlatformFee = Boolean(data.gstOnPlatformFee);
+  if (data.gstSlabBasis !== undefined) update.gstSlabBasis = data.gstSlabBasis === 'listed' ? 'listed' : 'net';
+  if (data.gstChargesInclusive !== undefined) update.gstChargesInclusive = Boolean(data.gstChargesInclusive);
+  if (data.gstDeliveryRateMode !== undefined) {
+    update.gstDeliveryRateMode = data.gstDeliveryRateMode === 'fixed' ? 'fixed' : 'goods';
+  }
+  if (data.gstDeliveryRate !== undefined) update.gstDeliveryRate = Math.min(100, Math.max(0, Number(data.gstDeliveryRate) || 0));
+  if (data.gstPlatformFeeRateMode !== undefined) {
+    update.gstPlatformFeeRateMode = data.gstPlatformFeeRateMode === 'fixed' ? 'fixed' : 'goods';
+  }
+  if (data.gstPlatformFeeRate !== undefined) {
+    update.gstPlatformFeeRate = Math.min(100, Math.max(0, Number(data.gstPlatformFeeRate) || 0));
+  }
+  if (data.creatorCommissionBase !== undefined) {
+    update.creatorCommissionBase = data.creatorCommissionBase === 'incl_gst' ? 'incl_gst' : 'excl_gst';
+  }
 
   // 2. Exchange Policy & Charges
   if (data.exchangePolicyEnabled !== undefined) update.exchangePolicyEnabled = Boolean(data.exchangePolicyEnabled);

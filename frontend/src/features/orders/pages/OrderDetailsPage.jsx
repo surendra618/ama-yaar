@@ -25,6 +25,7 @@ import api from '../../../lib/axios';
 import Loader from '../../../components/Loader';
 import { fetchOrderDetails, cancelOrder } from '../ordersSlice';
 import { downloadOrderReceipt } from '../downloadReceipt';
+import { orderTaxSplit } from '../../../utils/gst';
 import toast from '../../../utils/toast';
 
 const ORDER_STEPS = [
@@ -352,7 +353,11 @@ export default function OrderDetailsPage() {
                       ? 'text-emerald-600'
                       : 'text-amber-600'
                   }`}>
-                    {isCancelled || currentOrder.paymentInfo?.status === 'cancelled'
+                    {currentOrder.paymentInfo?.status === 'refunded'
+                      ? 'Refunded'
+                      : currentOrder.paymentInfo?.status === 'refund_pending'
+                      ? 'Refund pending'
+                      : isCancelled || currentOrder.paymentInfo?.status === 'cancelled'
                       ? (currentOrder.paymentInfo?.status === 'paid' ? 'Refund Pending' : 'Cancelled')
                       : (currentOrder.paymentInfo?.status || 'Pending')}
                   </span>
@@ -365,10 +370,25 @@ export default function OrderDetailsPage() {
                     <span className="font-bold text-black">₹{currentOrder.platformFee?.toLocaleString('en-IN')}</span>
                   </div>
                 )}
+                {orderTaxSplit(currentOrder).added > 0 && (
+                  <div className="flex justify-between">
+                    <span className="text-neutral-500 uppercase tracking-wider text-[10px] font-bold">GST:</span>
+                    <span className="font-bold text-black">₹{orderTaxSplit(currentOrder).added.toLocaleString('en-IN')}</span>
+                  </div>
+                )}
                 <div className="flex justify-between pt-2 border-t border-neutral-100 text-sm font-black text-black">
                   <span>Total Amount:</span>
                   <span className="text-black font-black">₹{currentOrder.total?.toLocaleString('en-IN')}</span>
                 </div>
+                {orderTaxSplit(currentOrder).included > 0 && (
+                  <p className="text-[10px] text-neutral-500 text-right">Includes ₹{orderTaxSplit(currentOrder).included.toLocaleString('en-IN')} GST</p>
+                )}
+                {Number(currentOrder.refundedAmount) > 0 && (
+                  <div className="flex justify-between text-emerald-700 font-bold">
+                    <span className="uppercase tracking-wider text-[10px]">Refunded:</span>
+                    <span>₹{Number(currentOrder.refundedAmount).toLocaleString('en-IN')}</span>
+                  </div>
+                )}
               </div>
             </div>
           </div>

@@ -1,3 +1,4 @@
+import { orderTaxSplit } from '../../utils/gst';
 const PAGE_W = 595.28;
 const PAGE_H = 841.89;
 const LEFT = 48;
@@ -123,7 +124,12 @@ export function buildReceiptPdfBytes(order = {}) {
   y -= 10;
   rule();
   ensure(16);
+  const showGst = (order.items || []).some((item) => item.gstRate !== undefined && item.gstRate !== null);
   drawText('Item', LEFT, 9, 'F2');
+  if (showGst) {
+    drawText('HSN', 240, 9, 'F2');
+    drawText('GST', 290, 9, 'F2');
+  }
   drawText('Qty', 330, 9, 'F2');
   drawText('Price', 390, 9, 'F2');
   drawText('Amount', RIGHT - widthOf('Amount', 9), 9, 'F2');
@@ -135,35 +141,54 @@ export function buildReceiptPdfBytes(order = {}) {
     const size = item.variant?.size || item.size || '';
     const color = item.variant?.color || item.color || '';
     const meta = [size && `Size ${size}`, color].filter(Boolean).join(' / ');
-    const name = String(item.name || 'Item').slice(0, 42);
-    ensure(meta ? 28 : 16);
+    const name = String(item.name || 'Item').slice(0, showGst ? 30 : 42);
+    ensure(meta || showGst ? 28 : 16);
     drawText(name, LEFT, 10, 'F1');
+    if (showGst) {
+      drawText(String(item.hsnCode || '-').slice(0, 8), 240, 9, 'F1');
+      drawText(`${Number(item.gstRate) || 0}%`, 290, 9, 'F1');
+    }
     drawText(String(qty), 330, 10, 'F1');
     drawText(money(price), 390, 10, 'F1');
     const amount = money(price * qty);
     drawText(amount, RIGHT - widthOf(amount, 10), 10, 'F1');
     y -= 14;
-    if (meta) {
-      drawText(meta.slice(0, 48), LEFT, 8, 'F1');
+    const details = [
+      meta,
+      showGst && Number(item.taxableValue) > 0 && `Taxable ${money(item.taxableValue)} + GST ${money(item.taxAmount || 0)}`,
+    ].filter(Boolean).join('   ');
+    if (details) {
+      drawText(details.slice(0, 80), LEFT, 8, 'F1');
       y -= 12;
     }
   });
 
   y -= 6;
   rule();
+  // The lines above the total add up to it; GST already inside the prices is listed after.
+  const { added, included } = orderTaxSplit(order);
   pair('Subtotal', money(order.subtotal));
   if (Number(order.couponDiscount) > 0) pair('Coupon', `-${money(order.couponDiscount)}`);
   pair('Delivery', Number(order.deliveryCharge) === 0 ? 'FREE' : money(order.deliveryCharge));
   if (Number(order.platformFee) > 0) pair(order.platformFeeLabel || 'Platform fee', money(order.platformFee));
-  if (Number(order.cgst) > 0) pair(rateLabel('CGST', order.cgstRate), money(order.cgst));
-  if (Number(order.sgst) > 0) pair(rateLabel('SGST', order.sgstRate), money(order.sgst));
-  if (Number(order.igst) > 0) pair(rateLabel('IGST', order.igstRate), money(order.igst));
-  if (!(Number(order.cgst) > 0) && !(Number(order.igst) > 0)) {
-    pair(order.gstLabel || 'GST', money(order.tax));
+  const gstParts = () => {
+    if (Number(order.cgst) > 0) pair(`  ${rateLabel('CGST', order.cgstRate)}`, money(order.cgst), 9, 'F1');
+    if (Number(order.sgst) > 0) pair(`  ${rateLabel('SGST', order.sgstRate)}`, money(order.sgst), 9, 'F1');
+    if (Number(order.igst) > 0) pair(`  ${rateLabel('IGST', order.igstRate)}`, money(order.igst), 9, 'F1');
+  };
+  if (added > 0) {
+    pair(included > 0 ? 'GST added' : (order.gstLabel || 'GST'), money(added));
+    if (included === 0) gstParts();
   }
   y -= 4;
   rule();
   pair('Total', money(order.total), 13, 'F2');
+  if (included > 0) {
+    pair(`Includes GST of`, money(included), 9, 'F1');
+    if (added === 0) gstParts();
+  }
+  if (Number(order.goodsValueExGst) > 0) pair('Taxable value of goods', money(order.goodsValueExGst), 9, 'F1');
+  if (Number(order.refundedAmount) > 0) pair('Refunded', `-${money(order.refundedAmount)}`, 10, 'F1');
   y -= 8;
   const payment = [order.paymentInfo?.method || order.paymentInfo?.provider, order.paymentInfo?.status].filter(Boolean).join(' / ');
   if (payment) line(`Payment: ${payment}`, 9, 'F1');

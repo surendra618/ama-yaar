@@ -34,6 +34,18 @@ const settingSchema = new mongoose.Schema(
     gstIgstAbove: { type: Number, default: 18, min: 0 },
     gstOnDelivery: { type: Boolean, default: true },
     gstOnPlatformFee: { type: Boolean, default: true },
+    // 'net' = slab judged on value per piece after discount and without GST (GST rules); 'listed' = listed price.
+    gstSlabBasis: { type: String, enum: ['net', 'listed'], default: 'net' },
+    // Tax-inclusive mode: delivery and platform fee amounts include their GST (true) or GST is added on top.
+    gstChargesInclusive: { type: Boolean, default: true },
+    // GST rate on delivery / platform fee: the order's goods rate, or a fixed rate.
+    gstDeliveryRateMode: { type: String, enum: ['goods', 'fixed'], default: 'goods' },
+    gstDeliveryRate: { type: Number, default: 18, min: 0, max: 100 },
+    gstPlatformFeeRateMode: { type: String, enum: ['goods', 'fixed'], default: 'goods' },
+    gstPlatformFeeRate: { type: Number, default: 18, min: 0, max: 100 },
+
+    // Creator commission is calculated on the goods value without GST ('excl_gst') or including it.
+    creatorCommissionBase: { type: String, enum: ['excl_gst', 'incl_gst'], default: 'excl_gst' },
 
     // 2. Exchange Policy & Charges Configuration
     exchangePolicyEnabled: { type: Boolean, default: true },

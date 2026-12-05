@@ -4,13 +4,15 @@ const ApiError = require('../../utils/ApiError');
 const service = require('./product.service');
 const bulkService = require('./productBulkImport.service');
 
+const isAdmin = (req) => ['admin', 'superadmin'].includes(req.user?.role);
+
 const list = asyncHandler(async (req, res) => {
-  const data = await service.list(req.query);
+  const data = await service.list(req.query, { isAdmin: isAdmin(req) });
   res.status(200).json(new ApiResponse(200, data));
 });
 
 const getById = asyncHandler(async (req, res) => {
-  const item = await service.getByIdOrSlug(req.params.id, req.query);
+  const item = await service.getByIdOrSlug(req.params.id, req.query, { isAdmin: isAdmin(req) });
   res.status(200).json(new ApiResponse(200, item));
 });
 
@@ -30,8 +32,12 @@ const update = asyncHandler(async (req, res) => {
 });
 
 const remove = asyncHandler(async (req, res) => {
-  await service.remove(req.params.id);
-  res.status(200).json(new ApiResponse(200, null, 'Product deleted'));
+  const result = await service.remove(req.params.id);
+  res.status(200).json(new ApiResponse(
+    200,
+    result,
+    result.archived ? 'Product has orders, so it was archived (hidden) instead of deleted' : 'Product deleted'
+  ));
 });
 
 const bulkUpload = asyncHandler(async (req, res) => {

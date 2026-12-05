@@ -3,11 +3,10 @@ const controller = require('./order.controller');
 const authenticate = require('../../middlewares/auth.middleware');
 const role = require('../../middlewares/role.middleware');
 
-const { optionalAuth } = require('../../middlewares/auth.middleware');
-
 const router = express.Router();
 
-router.post('/', optionalAuth, controller.createOrder);
+// Checkout requires a signed-in customer (the store already asks them to sign in first).
+router.post('/', authenticate, controller.createOrder);
 router.get('/my-orders', authenticate, controller.listMyOrders);
 router.get('/admin', authenticate, role('admin'), controller.listAdminOrders);
 router.get('/:id', authenticate, controller.getById);

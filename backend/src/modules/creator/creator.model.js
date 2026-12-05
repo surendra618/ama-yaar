@@ -120,6 +120,9 @@ const commissionTransactionSchema = new mongoose.Schema(
     },
     attributionType: { type: String, enum: ['link', 'coupon'], default: 'link' },
     notes: { type: String },
+    // Order items already taken back by a return, and the commission removed for them.
+    reversedItems: [{ type: mongoose.Schema.Types.ObjectId }],
+    reversedAmount: { type: Number, default: 0 },
     products: [
       {
         product: { type: mongoose.Schema.Types.ObjectId, ref: 'Product' },
@@ -137,7 +140,8 @@ const commissionTransactionSchema = new mongoose.Schema(
 const creatorPayoutSchema = new mongoose.Schema(
   {
     creator: { type: mongoose.Schema.Types.ObjectId, ref: 'Creator', required: true },
-    amount: { type: Number, required: true, min: 500 },
+    // The per-creator minimum is checked in the service; it can be lower than ₹500.
+    amount: { type: Number, required: true, min: 1 },
     bankDetails: {
       accountHolderName: { type: String },
       accountNumber: { type: String },
@@ -156,6 +160,10 @@ const creatorPayoutSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+
+// One commission per order, even when two requests attribute it at once.
+commissionTransactionSchema.index({ order: 1 }, { unique: true });
+creatorClickSchema.index({ creator: 1, ip: 1, createdAt: -1 });
 
 const Creator = mongoose.model('Creator', creatorSchema);
 const CreatorClick = mongoose.model('CreatorClick', creatorClickSchema);

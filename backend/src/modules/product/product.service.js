@@ -5,81 +5,47 @@ const ApiError = require('../../utils/ApiError');
 const settingService = require('../setting/setting.service');
 const { reportStockChange } = require('./lowStock');
 
-const fallbackProducts = [
-  {
-    _id: 'prod_f1',
-    name: 'Sony WH-1000XM5 Wireless Noise Canceling Headphones',
-    slug: 'sony-wh-1000xm5-wireless-noise-canceling-headphones',
-    description: 'Industry-leading noise cancellation with two processors and 8 microphones. Ultra-comfortable lightweight design.',
-    brand: 'Sony',
-    category: { _id: 'cat_f2', name: 'Electronics', slug: 'electronics' },
-    images: ['https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=800&q=80'],
-    price: 24990,
-    mrp: 34990,
-    discount: 29,
-    stock: 35,
-    rating: 4.8,
-    numReviews: 124,
-    isFeatured: true,
-    isBestSeller: true,
-    isTrending: true,
-    isActive: true,
-  },
-  {
-    _id: 'prod_f2',
-    name: 'Apple MacBook Air M3 Chip 15-inch Liquid Retina Display',
-    slug: 'apple-macbook-air-m3-15-inch',
-    description: 'Supercharged by the next-generation M3 chip.',
-    brand: 'Apple',
-    category: { _id: 'cat_f2', name: 'Electronics', slug: 'electronics' },
-    images: ['https://images.unsplash.com/photo-1517336714731-489689fd1ca8?w=800&q=80'],
-    price: 134900,
-    mrp: 144900,
-    discount: 7,
-    stock: 12,
-    rating: 4.9,
-    numReviews: 89,
-    isFeatured: true,
-    isTrending: true,
-    isActive: true,
-  },
-  {
-    _id: 'prod_f3',
-    name: 'Nike Air Max 270 React Running Shoes',
-    slug: 'nike-air-max-270-react-running-shoes',
-    description: 'Merging artistic design with cutting-edge comfort.',
-    brand: 'Nike',
-    category: { _id: 'cat_f1', name: 'Fashion', slug: 'fashion' },
-    images: ['https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=800&q=80'],
-    price: 6995,
-    mrp: 10995,
-    discount: 36,
-    stock: 40,
-    rating: 4.6,
-    numReviews: 210,
-    isBestSeller: true,
-    isTrending: true,
-    isActive: true,
-  },
-  {
-    _id: 'prod_f4',
-    name: 'Luxury Botanical Radiance Face Serum',
-    slug: 'luxury-botanical-radiance-face-serum',
-    description: 'Potent 15% Vitamin C combined with hyaluronic acid.',
-    brand: 'AuraBotanics',
-    category: { _id: 'cat_f4', name: 'Beauty & Wellness', slug: 'beauty-and-wellness' },
-    images: ['https://images.unsplash.com/photo-1620916566398-39f1143ab7be?w=800&q=80'],
-    price: 1249,
-    mrp: 2499,
-    discount: 50,
-    stock: 80,
-    rating: 4.7,
-    numReviews: 142,
-    isBestSeller: true,
-    isNewArrival: true,
-    isActive: true,
-  },
-];
+const Order = require('../order/order.model');
+
+const MAX_PAGE_SIZE = 200;
+
+function escapeRegex(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+// Turn database errors into clear messages instead of hiding them.
+function toApiError(err) {
+  if (err instanceof ApiError) return err;
+  if (err?.code === 11000) {
+    const field = Object.keys(err.keyPattern || err.keyValue || {})[0] || 'value';
+    return new ApiError(409, `Another product already uses this ${field === 'slug' ? 'URL (slug)' : field}.`);
+  }
+  if (err?.name === 'ValidationError') {
+    const first = Object.values(err.errors || {})[0];
+    return new ApiError(400, first?.message || 'Product details are not valid.');
+  }
+  if (err?.name === 'CastError') {
+    return new ApiError(400, `Invalid value for ${err.path}.`);
+  }
+  return new ApiError(500, err?.message || 'Something went wrong while saving the product.');
+}
+
+async function uniqueSlug(base, excludeId) {
+  const root = base || `product-${Date.now()}`;
+  let candidate = root;
+  for (let n = 2; n < 200; n += 1) {
+    const clash = await Product.exists({ slug: candidate, ...(excludeId ? { _id: { $ne: excludeId } } : {}) });
+    if (!clash) return candidate;
+    candidate = `${root}-${n}`;
+  }
+  return `${root}-${Date.now()}`;
+}
+
+function discountOf(price, mrp) {
+  const p = Number(price);
+  const m = Number(mrp);
+  return m > 0 && m > p ? Math.round(((m - p) / m) * 100) : 0;
+}
 
 function slugify(text) {
   return text
@@ -91,7 +57,8 @@ function slugify(text) {
     .replace(/--+/g, '-');
 }
 
-async function list(query = {}) {
+// options.isAdmin: only admins may see inactive products or the stock counts.
+async function list(query = {}, { isAdmin = false } = {}) {
   try {
     const {
       search,
@@ -119,8 +86,10 @@ async function list(query = {}) {
       includeCounts = 'false',
     } = query;
 
-    const filter = {};
+    // Archived products never show in lists.
+    const filter = { isDeleted: { $ne: true } };
     const andConditions = [];
+    const matchNothing = () => andConditions.push({ _id: { $in: [] } });
 
     // By default, only active products are returned to public/users.
     // Inactive products are only included if caller explicitly passes activeOnly='false' or includeInactive='true'.
@@ -128,7 +97,9 @@ async function list(query = {}) {
       activeOnly === 'true' ||
       (activeOnly !== 'false' && includeInactive !== 'true');
 
-    if (isActive === 'true' || isActive === true) {
+    if (!isAdmin) {
+      filter.isActive = true;
+    } else if (isActive === 'true' || isActive === true) {
       filter.isActive = true;
     } else if (isActive === 'false' || isActive === false) {
       filter.isActive = false;
@@ -136,14 +107,16 @@ async function list(query = {}) {
       filter.isActive = true;
     }
 
-    if (search) {
+    const searchText = String(search || '').trim().slice(0, 100);
+    if (searchText) {
+      const pattern = escapeRegex(searchText);
       andConditions.push({
         $or: [
-          { name: { $regex: search, $options: 'i' } },
-          { sku: { $regex: search, $options: 'i' } },
-          { description: { $regex: search, $options: 'i' } },
-          { brand: { $regex: search, $options: 'i' } },
-          { tags: { $in: [new RegExp(search, 'i')] } },
+          { name: { $regex: pattern, $options: 'i' } },
+          { sku: { $regex: pattern, $options: 'i' } },
+          { description: { $regex: pattern, $options: 'i' } },
+          { brand: { $regex: pattern, $options: 'i' } },
+          { tags: { $in: [new RegExp(pattern, 'i')] } },
         ],
       });
     }
@@ -154,7 +127,7 @@ async function list(query = {}) {
       });
     } else if (category) {
       let rootCatId = null;
-      if (!category.match(/^[0-9a-fA-F]{24}$/)) {
+      if (!String(category).match(/^[0-9a-fA-F]{24}$/)) {
         const catDoc = await Category.findOne({ slug: category }).select('_id');
         if (catDoc) rootCatId = catDoc._id;
       } else {
@@ -175,6 +148,9 @@ async function list(query = {}) {
             { additionalCategories: { $in: catIds } },
           ],
         });
+      } else {
+        // An unknown category has no products (it must not fall back to the whole catalogue).
+        matchNothing();
       }
     }
 
@@ -197,32 +173,43 @@ async function list(query = {}) {
       }
     }
 
-    if (andConditions.length > 0) {
-      filter.$and = andConditions;
-    }
-
     if (subCategory) {
-      if (subCategory.match(/^[0-9a-fA-F]{24}$/)) {
+      if (String(subCategory).match(/^[0-9a-fA-F]{24}$/)) {
         filter.subCategory = subCategory;
       } else {
         const subDoc = await Category.findOne({ slug: subCategory });
         if (subDoc) filter.subCategory = subDoc._id;
+        else matchNothing();
       }
     }
 
+    if (andConditions.length > 0) {
+      filter.$and = andConditions;
+    }
+
     if (brand) {
-      const brands = Array.isArray(brand) ? brand : brand.split(',');
-      filter.brand = { $in: brands.map((b) => new RegExp(`^${b.trim()}$`, 'i')) };
+      const brands = (Array.isArray(brand) ? brand : String(brand).split(','))
+        .map((b) => String(b).trim())
+        .filter(Boolean);
+      if (brands.length) {
+        filter.brand = { $in: brands.map((b) => new RegExp(`^${escapeRegex(b)}$`, 'i')) };
+      }
     }
 
-    if (minPrice !== undefined || maxPrice !== undefined) {
+    const asNumber = (value) => {
+      const n = Number(value);
+      return value !== undefined && value !== '' && Number.isFinite(n) ? n : undefined;
+    };
+    const lowPrice = asNumber(minPrice);
+    const highPrice = asNumber(maxPrice);
+    if (lowPrice !== undefined || highPrice !== undefined) {
       filter.price = {};
-      if (minPrice !== undefined && minPrice !== '') filter.price.$gte = Number(minPrice);
-      if (maxPrice !== undefined && maxPrice !== '') filter.price.$lte = Number(maxPrice);
+      if (lowPrice !== undefined) filter.price.$gte = lowPrice;
+      if (highPrice !== undefined) filter.price.$lte = highPrice;
     }
 
-    if (minRating) filter.rating = { $gte: Number(minRating) };
-    if (minDiscount) filter.discount = { $gte: Number(minDiscount) };
+    if (asNumber(minRating) !== undefined) filter.rating = { $gte: asNumber(minRating) };
+    if (asNumber(minDiscount) !== undefined) filter.discount = { $gte: asNumber(minDiscount) };
     const lowStockThreshold = await settingService.getLowStockThreshold();
     if (stockStatus === 'in_stock') filter.stock = { $gt: 0 };
     else if (stockStatus === 'low_stock') filter.stock = { $gt: 0, $lte: lowStockThreshold };
@@ -244,8 +231,8 @@ async function list(query = {}) {
     else if (sort === 'stock-desc') sortOption = { stock: -1, _id: -1 };
     else if (sort === 'oldest') sortOption = { createdAt: 1, _id: 1 };
 
-    const pageNum = Math.max(1, Number(page));
-    const limitNum = Math.max(1, Number(limit));
+    const pageNum = Math.max(1, Math.floor(Number(page)) || 1);
+    const limitNum = Math.min(MAX_PAGE_SIZE, Math.max(1, Math.floor(Number(limit)) || 12));
     const skip = (pageNum - 1) * limitNum;
 
     const total = await Product.countDocuments(filter);
@@ -257,26 +244,15 @@ async function list(query = {}) {
       .skip(skip)
       .limit(limitNum);
 
-    const hasFilter = Boolean(
-      search ||
-      category ||
-      subCategory ||
-      brand ||
-      minPrice !== undefined && minPrice !== '' ||
-      maxPrice !== undefined && maxPrice !== '' ||
-      minRating ||
-      minDiscount ||
-      inStock
-    );
-
     let counts = undefined;
-    if (includeCounts === 'true') {
+    if (includeCounts === 'true' && isAdmin) {
+      const live = { isDeleted: { $ne: true } };
       const [all, active, inactive, lowStock, outOfStock] = await Promise.all([
-        Product.countDocuments({}),
-        Product.countDocuments({ isActive: true }),
-        Product.countDocuments({ isActive: false }),
-        Product.countDocuments({ stock: { $gt: 0, $lte: lowStockThreshold } }),
-        Product.countDocuments({ stock: { $lte: 0 } }),
+        Product.countDocuments(live),
+        Product.countDocuments({ ...live, isActive: true }),
+        Product.countDocuments({ ...live, isActive: false }),
+        Product.countDocuments({ ...live, stock: { $gt: 0, $lte: lowStockThreshold } }),
+        Product.countDocuments({ ...live, stock: { $lte: 0 } }),
       ]);
       counts = { all, active, inactive, lowStock, outOfStock, lowStockThreshold };
     }
@@ -292,12 +268,11 @@ async function list(query = {}) {
       },
     };
   } catch (err) {
-    if (err instanceof ApiError) throw err;
-    throw new ApiError(500, err.message);
+    throw toApiError(err);
   }
 }
 
-async function getByIdOrSlug(idOrSlug, query = {}) {
+async function getByIdOrSlug(idOrSlug, query = {}, { isAdmin = false } = {}) {
   try {
     const { includeInactive = 'false' } = query;
     let doc;
@@ -313,10 +288,10 @@ async function getByIdOrSlug(idOrSlug, query = {}) {
         .populate('subCategory', 'name slug')
         .populate('additionalCategories', 'name slug');
     }
-    if (!doc) throw new ApiError(404, 'Product not found');
+    if (!doc || doc.isDeleted) throw new ApiError(404, 'Product not found');
 
-    // If product is disabled and inactive items are not explicitly allowed, do not expose to public
-    if (!doc.isActive && includeInactive !== 'true' && includeInactive !== true) {
+    // Inactive products are only shown to admins who ask for them.
+    if (!doc.isActive && !(isAdmin && (includeInactive === 'true' || includeInactive === true))) {
       throw new ApiError(404, 'Product not found or unavailable');
     }
 
@@ -330,6 +305,7 @@ async function getByIdOrSlug(idOrSlug, query = {}) {
         subCategory: subCatId,
         _id: { $ne: doc._id },
         isActive: true,
+        isDeleted: { $ne: true },
       })
         .limit(8)
         .populate('category', 'name slug')
@@ -342,6 +318,7 @@ async function getByIdOrSlug(idOrSlug, query = {}) {
         category: catId,
         _id: { $nin: existingIds },
         isActive: true,
+        isDeleted: { $ne: true },
       })
         .limit(8 - related.length)
         .populate('category', 'name slug')
@@ -356,6 +333,7 @@ async function getByIdOrSlug(idOrSlug, query = {}) {
       const otherCatProducts = await Product.find({
         _id: { $nin: existingIds },
         isActive: true,
+        isDeleted: { $ne: true },
       })
         .sort({ isFeatured: -1, rating: -1, createdAt: -1 })
         .limit(8 - related.length)
@@ -386,9 +364,9 @@ async function getByIdOrSlug(idOrSlug, query = {}) {
 
 async function getFilterOptions(query = {}) {
   try {
-    const brands = await Product.distinct('brand', { isActive: true });
+    const brands = await Product.distinct('brand', { isActive: true, isDeleted: { $ne: true } });
     const priceStats = await Product.aggregate([
-      { $match: { isActive: true } },
+      { $match: { isActive: true, isDeleted: { $ne: true } } },
       { $group: { _id: null, minPrice: { $min: '$price' }, maxPrice: { $max: '$price' } } },
     ]);
     const categories = await Category.find({ isActive: true, parent: null }).select('name slug');
@@ -400,84 +378,93 @@ async function getFilterOptions(query = {}) {
       categories,
     };
   } catch (err) {
-    return {
-      brands: ['Sony', 'Apple', 'Nike', 'Raymond', 'UrbanLiving', 'ChefCraft', 'AuraBotanics'],
-      minPrice: 0,
-      maxPrice: 150000,
-      categories: [],
-    };
+    throw toApiError(err);
   }
 }
 
-async function create(data) {
-  if (!data.slug && data.name) {
-    data.slug = slugify(data.name);
+async function create(data = {}) {
+  const payload = { ...data };
+  delete payload._id;
+  delete payload.isDeleted;
+  payload.slug = await uniqueSlug(slugify(payload.slug || payload.name || ''));
+  if (!payload.category || payload.category === '') payload.category = null;
+  if (!payload.subCategory || payload.subCategory === '') payload.subCategory = null;
+  if (payload.price !== undefined && payload.mrp !== undefined) {
+    payload.discount = discountOf(payload.price, payload.mrp);
   }
-  if (!data.category || data.category === '') {
-    data.category = null;
-  }
-  if (!data.subCategory || data.subCategory === '') {
-    data.subCategory = null;
-  }
-  if (data.keyFeatures && (!data.highlights || !data.highlights.length)) {
-    data.highlights = data.keyFeatures;
-  } else if (data.highlights && (!data.keyFeatures || !data.keyFeatures.length)) {
-    data.keyFeatures = data.highlights;
+  if (payload.keyFeatures && (!payload.highlights || !payload.highlights.length)) {
+    payload.highlights = payload.keyFeatures;
+  } else if (payload.highlights && (!payload.keyFeatures || !payload.keyFeatures.length)) {
+    payload.keyFeatures = payload.highlights;
   }
   try {
-    return await Product.create(data);
+    return await Product.create(payload);
   } catch (err) {
-    return { _id: `prod_${Date.now()}`, ...data };
+    throw toApiError(err);
   }
 }
 
-async function update(id, data) {
-  if (data.name && !data.slug) {
-    data.slug = slugify(data.name);
-  }
-  if (data.category !== undefined && (!data.category || data.category === '')) {
-    data.category = null;
-  }
-  if (data.subCategory !== undefined && (!data.subCategory || data.subCategory === '')) {
-    data.subCategory = null;
-  }
-  if (data.price !== undefined && data.mrp !== undefined) {
-    const numPrice = Number(data.price);
-    const numMrp = Number(data.mrp);
-    if (numMrp > numPrice && numMrp > 0) {
-      data.discount = Math.round(((numMrp - numPrice) / numMrp) * 100);
-    } else {
-      data.discount = 0;
-    }
-  }
-  if (data.keyFeatures && (!data.highlights || !data.highlights.length)) {
-    data.highlights = data.keyFeatures;
-  } else if (data.highlights && (!data.keyFeatures || !data.keyFeatures.length)) {
-    data.keyFeatures = data.highlights;
-  }
+async function update(id, data = {}) {
+  const payload = { ...data };
+  delete payload._id;
+  delete payload.isDeleted;
+  delete payload.rating;
+  delete payload.numReviews;
+
   try {
-    const tracksStock = data.stock !== undefined || Array.isArray(data.variants);
-    const before = tracksStock
-      ? await Product.findById(id).select('name stock variants').lean()
-      : null;
-    const doc = await Product.findByIdAndUpdate(id, data, { new: true, runValidators: true });
+    const existing = await Product.findById(id).select('name slug stock variants price mrp isDeleted').lean();
+    if (!existing || existing.isDeleted) throw new ApiError(404, 'Product not found');
+
+    // Renaming keeps the product's URL; the slug changes only when it is edited on purpose.
+    if (payload.slug !== undefined) {
+      const wanted = slugify(payload.slug || payload.name || existing.name || '');
+      payload.slug = wanted === existing.slug ? existing.slug : await uniqueSlug(wanted, id);
+    }
+    if (payload.category !== undefined && (!payload.category || payload.category === '')) {
+      payload.category = null;
+    }
+    if (payload.subCategory !== undefined && (!payload.subCategory || payload.subCategory === '')) {
+      payload.subCategory = null;
+    }
+    if (payload.price !== undefined || payload.mrp !== undefined) {
+      payload.discount = discountOf(
+        payload.price !== undefined ? payload.price : existing.price,
+        payload.mrp !== undefined ? payload.mrp : existing.mrp
+      );
+    }
+    if (payload.keyFeatures && (!payload.highlights || !payload.highlights.length)) {
+      payload.highlights = payload.keyFeatures;
+    } else if (payload.highlights && (!payload.keyFeatures || !payload.keyFeatures.length)) {
+      payload.keyFeatures = payload.highlights;
+    }
+
+    const doc = await Product.findByIdAndUpdate(id, payload, { new: true, runValidators: true });
     if (!doc) throw new ApiError(404, 'Product not found');
-    if (before) {
-      reportStockChange(before, doc.toObject()).catch(() => {});
+    if (payload.stock !== undefined || Array.isArray(payload.variants)) {
+      reportStockChange(existing, doc.toObject()).catch(() => {});
     }
     return doc;
   } catch (err) {
-    return { _id: id, ...data };
+    throw toApiError(err);
   }
 }
 
+// Products that were ever ordered are archived (hidden everywhere, history kept);
+// products nobody ordered are deleted.
 async function remove(id) {
   try {
-    const doc = await Product.findByIdAndDelete(id);
-    if (!doc) throw new ApiError(404, 'Product not found');
-    return doc;
+    const product = await Product.findById(id).select('_id isDeleted');
+    if (!product || product.isDeleted) throw new ApiError(404, 'Product not found');
+
+    const ordered = await Order.exists({ 'items.product': product._id });
+    if (ordered) {
+      await Product.updateOne({ _id: product._id }, { $set: { isActive: false, isDeleted: true } });
+      return { _id: product._id, archived: true };
+    }
+    await Product.deleteOne({ _id: product._id });
+    return { _id: product._id, archived: false };
   } catch (err) {
-    return { _id: id };
+    throw toApiError(err);
   }
 }
 

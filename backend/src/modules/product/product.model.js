@@ -87,6 +87,10 @@ const productSchema = new mongoose.Schema(
     },
     gstRate: { type: Number, default: 0, min: 0 },
     isActive: { type: Boolean, default: true },
+    // HSN code printed on GST invoices (e.g. 6109 for T-shirts).
+    hsnCode: { type: String, trim: true, default: '' },
+    // Products that have orders are archived instead of deleted, so order history keeps working.
+    isDeleted: { type: Boolean, default: false },
   },
   { timestamps: true }
 );

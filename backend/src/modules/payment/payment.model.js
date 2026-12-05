@@ -4,7 +4,7 @@ const paymentSchema = new mongoose.Schema(
   {
     order: { type: mongoose.Schema.Types.ObjectId, ref: 'Order', required: true },
     user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
-    provider: { type: String, enum: ['razorpay', 'cashfree', 'cod'], required: true },
+    provider: { type: String, enum: ['razorpay', 'cashfree', 'cod', 'card', 'upi', 'netbanking'], required: true },
     paymentId: { type: String },
     method: { type: String },
     amount: { type: Number, required: true },

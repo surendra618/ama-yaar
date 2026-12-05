@@ -128,7 +128,7 @@ async function trackOrder(req, res, next) {
     const { orderId } = req.params;
     const cleanId = String(orderId).trim();
     // Authorization check
-    if (req.user && req.user.role !== 'admin') {
+    if (req.user && !['admin', 'superadmin'].includes(req.user.role)) {
       const query = mongoose.Types.ObjectId.isValid(cleanId)
         ? { _id: cleanId }
         : {
@@ -174,9 +174,10 @@ async function cancelOrder(req, res, next) {
 
 async function handleWebhook(req, res, next) {
   try {
-    const result = await service.handleWebhook(req.body);
+    const result = await service.handleWebhook(req.body, req.headers['x-api-key']);
     res.json(new ApiResponse(200, result, 'Webhook processed successfully'));
   } catch (err) {
+    if (err.statusCode === 401) return res.status(401).json({ success: false, error: err.message });
     // Webhooks should return 200 or 400 gracefully so provider doesn't constantly retry on schema mismatch
     res.status(200).json({ success: false, error: err.message });
   }

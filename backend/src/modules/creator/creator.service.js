@@ -1,9 +1,9 @@
-const bcrypt = require('bcryptjs');
 const { Creator, CreatorClick, CommissionTransaction, CreatorPayout } = require('./creator.model');
 const Coupon = require('../coupon/coupon.model');
 const Order = require('../order/order.model');
 const Product = require('../product/product.model');
 const User = require('../user/user.model');
+const ReturnRequest = require('../returnRequest/returnRequest.model');
 const ApiError = require('../../utils/ApiError');
 const { sendEmail } = require('../../config/mailer');
 const { notifyAdmins } = require('../notification/adminNotifier');
@@ -13,6 +13,60 @@ const settingService = require('../setting/setting.service');
 
 const DEFAULT_CREATOR_DISCOUNT = 10;
 const DEFAULT_CREATOR_USES = 10;
+const DEFAULT_COMMISSION_RATE = 10;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const CLICK_DEDUPE_MS = 30 * 60 * 1000;
+const ADMIN_STATUSES = ['under_review', 'approved', 'rejected', 'suspended'];
+// Returns still in progress: commission stays on hold until they are settled.
+const OPEN_RETURN_STATUSES = ['requested', 'approved', 'picked_up'];
+
+// Fields an applicant may set on their own application. Everything else
+// (wallet, rates, codes, status, metrics) is admin- or system-owned.
+const TEXT_LIMITS = {
+  name: 100,
+  instagram: 200,
+  youtube: 200,
+  tiktok: 200,
+  otherSocial: 200,
+  primaryPlatform: 50,
+  contentNiche: 100,
+  audienceLocation: 100,
+  portfolioUrl: 300,
+  bio: 1000,
+};
+
+function esc(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (ch) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  }[ch]));
+}
+
+function sameId(a, b) {
+  return Boolean(a && b) && String(a?._id || a) === String(b?._id || b);
+}
+
+function pickApplicationFields(payload = {}) {
+  const fields = {};
+  Object.entries(TEXT_LIMITS).forEach(([key, max]) => {
+    if (payload[key] === undefined || payload[key] === null) return;
+    fields[key] = String(payload[key]).trim().slice(0, max);
+  });
+  if (payload.followerCount !== undefined) {
+    const count = Number(payload.followerCount);
+    fields.followerCount = Number.isFinite(count) && count > 0 ? Math.round(count) : 0;
+  }
+  if (payload.ageConfirmed !== undefined) fields.ageConfirmed = payload.ageConfirmed !== false;
+  return fields;
+}
+
+function creatorCommissionRate(creator) {
+  const value = Number(creator?.commissionRate);
+  return Number.isFinite(value) && value >= 0 ? value : DEFAULT_COMMISSION_RATE;
+}
 
 function creatorDiscount(creator) {
   const value = Number(creator?.customerDiscountRate);
@@ -44,7 +98,7 @@ function normalizePhone(rawPhone) {
   return digitsOnly.length > 10 ? digitsOnly.slice(-10) : digitsOnly || trimmed;
 }
 
-async function checkCreatorAvailability({ email, phone: rawPhone, password }) {
+async function checkCreatorAvailability({ email, phone: rawPhone }) {
   const cleanEmail = (email || '').trim().toLowerCase();
   const cleanPhone = normalizePhone(rawPhone);
 
@@ -71,8 +125,8 @@ async function checkCreatorAvailability({ email, phone: rawPhone, password }) {
   }
 
   const [userByEmail, userByPhone] = await Promise.all([
-    cleanEmail ? User.findOne({ email: cleanEmail }).select('+password googleId').lean() : null,
-    cleanPhone ? User.findOne({ $or: [{ phone: cleanPhone }, { phone: (rawPhone || '').trim() }] }).select('+password googleId').lean() : null,
+    cleanEmail ? User.findOne({ email: cleanEmail }).select('_id').lean() : null,
+    cleanPhone ? User.findOne({ $or: [{ phone: cleanPhone }, { phone: (rawPhone || '').trim() }] }).select('_id').lean() : null,
   ]);
 
   if (userByEmail && userByPhone && String(userByEmail._id) !== String(userByPhone._id)) {
@@ -85,110 +139,84 @@ async function checkCreatorAvailability({ email, phone: rawPhone, password }) {
 
   const matchedUser = userByEmail || userByPhone;
   if (matchedUser) {
-    return {
-      exists: false,
-      existingCustomer: true,
-      hasPassword: !!matchedUser.password,
-      isGoogleUser: !!(matchedUser.googleId && !matchedUser.password),
-    };
+    // Say only that an account exists; never how it signs in.
+    return { exists: false, existingCustomer: true };
   }
 
   return { exists: false };
 }
 
-async function applyCreator({ userId, payload }) {
-  let resolvedUserId = userId;
-  if (!resolvedUserId) {
-    const email = (payload.email || '').trim().toLowerCase();
-    const rawPhone = (payload.phone || '').trim();
-    const digitsOnly = rawPhone.replace(/\D/g, '');
-    const phone = digitsOnly.length > 10 ? digitsOnly.slice(-10) : digitsOnly || rawPhone;
-    const name = (payload.name || '').trim();
-    const rawPassword = typeof payload.password === 'string' ? payload.password : '';
-
-    if (!name || !email || !rawPhone) {
-      throw new ApiError(400, 'Full name, email, and phone number are required.');
-    }
-
-    const [userByEmail, userByPhone] = await Promise.all([
-      User.findOne({ email }).select('+password'),
-      phone ? User.findOne({ $or: [{ phone }, { phone: rawPhone }] }).select('+password') : null,
+async function generateUniqueCreatorCode(name) {
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    const code = generateCreatorCode(name);
+    const couponCode = `AY${code}`;
+    const [creatorHit, couponOwner, couponHit] = await Promise.all([
+      Creator.exists({ creatorCode: code }),
+      Creator.exists({ couponCode }),
+      Coupon.exists({ code: couponCode }),
     ]);
+    if (!creatorHit && !couponOwner && !couponHit) return code;
+  }
+  const cleanName = (name || 'CREATOR').replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 6) || 'CREATOR';
+  return `${cleanName}${Date.now().toString().slice(-6)}`;
+}
 
-    if (userByEmail && userByPhone && String(userByEmail._id) !== String(userByPhone._id)) {
-      throw new ApiError(
-        409,
-        'This email and phone number belong to two different accounts. Please sign in first or use matching details.'
-      );
-    }
-
-    let user = userByEmail || userByPhone;
-    if (user) {
-      // Existing customer becomes a creator: keep their existing auth credentials
-      // (password or Google Sign-In) intact; only set a password if they don't have one yet.
-      if (!user.password && !user.googleId && rawPassword) {
-        if (rawPassword.length < 6) {
-          throw new ApiError(400, 'Password must be at least 6 characters.');
-        }
-        const salt = await bcrypt.genSalt(10);
-        user.password = await bcrypt.hash(rawPassword, salt);
-        await user.save();
-      }
-    } else {
-      if (rawPassword && rawPassword.length < 6) {
-        throw new ApiError(400, 'Password must be at least 6 characters.');
-      }
-      let hashedPassword;
-      if (rawPassword) {
-        const salt = await bcrypt.genSalt(10);
-        hashedPassword = await bcrypt.hash(rawPassword, salt);
-      }
-      user = await User.create({
-        name,
-        email,
-        phone,
-        ...(hashedPassword ? { password: hashedPassword } : {}),
-        role: 'customer',
-      });
-    }
-    resolvedUserId = user._id;
+async function applyCreator({ userId, payload = {} }) {
+  // Applicants must be signed in (the apply page verifies their email first).
+  // Without this, anyone could attach an application, or a password, to someone else's account.
+  if (!userId) {
+    throw new ApiError(401, 'Please verify your email or sign in before applying.');
   }
 
-  let existing = await Creator.findOne({ user: resolvedUserId });
+  const user = await User.findById(userId).select('name email phone');
+  if (!user) throw new ApiError(401, 'Your session has expired. Please sign in again.');
+
+  const fields = pickApplicationFields(payload);
+  const email = String(user.email || payload.email || '').trim().toLowerCase();
+  const phone = normalizePhone(payload.phone || user.phone || '');
+  fields.name = fields.name || user.name || '';
+
+  if (!fields.name || !email || !phone) {
+    throw new ApiError(400, 'Full name, email, and phone number are required.');
+  }
+
+  const existing = await Creator.findOne({ user: user._id });
   if (existing) {
     if (existing.status === 'approved') {
       throw new ApiError(400, 'You are already an approved creator!');
     }
-    // Update existing pending application without leaking password or unexpected fields
-    const { password: _ignoredPassword, status: _ignoredStatus, user: _ignoredUser, ...safeFields } = payload;
-    Object.assign(existing, safeFields, { status: 'submitted' });
+    if (existing.status === 'suspended') {
+      throw new ApiError(403, 'Your creator account is suspended. Please contact support.');
+    }
+    // Only the applicant's own profile fields can change here.
+    Object.assign(existing, fields, { email, phone, status: 'submitted', rejectionReason: '' });
     await existing.save();
     return existing;
   }
 
-  const creatorCode = generateCreatorCode(payload.name);
+  const creatorCode = await generateUniqueCreatorCode(fields.name);
   const couponCode = `AY${creatorCode}`;
 
-  const creator = await Creator.create({
-    user: resolvedUserId,
-    creatorCode,
-    couponCode,
-    name: payload.name,
-    email: payload.email,
-    phone: payload.phone,
-    ageConfirmed: payload.ageConfirmed !== false,
-    instagram: payload.instagram,
-    youtube: payload.youtube,
-    tiktok: payload.tiktok,
-    otherSocial: payload.otherSocial,
-    primaryPlatform: payload.primaryPlatform || 'Instagram',
-    followerCount: Number(payload.followerCount) || 0,
-    contentNiche: payload.contentNiche || 'Streetwear & Fashion',
-    audienceLocation: payload.audienceLocation || 'India',
-    portfolioUrl: payload.portfolioUrl,
-    bio: payload.bio,
-    bankDetails: payload.bankDetails || {},
-  });
+  let creator;
+  try {
+    creator = await Creator.create({
+      ...fields,
+      user: user._id,
+      creatorCode,
+      couponCode,
+      email,
+      phone,
+      ageConfirmed: fields.ageConfirmed !== false,
+      primaryPlatform: fields.primaryPlatform || 'Instagram',
+      contentNiche: fields.contentNiche || 'Streetwear & Fashion',
+      audienceLocation: fields.audienceLocation || 'India',
+    });
+  } catch (err) {
+    if (err?.code === 11000) {
+      throw new ApiError(409, 'Your application was already submitted. Please refresh the page.');
+    }
+    throw err;
+  }
 
   // Notify Creator & Admins about application submission
   if (creator.email) {
@@ -198,9 +226,9 @@ async function applyCreator({ userId, payload }) {
       html: `
         <div style="font-family:sans-serif;max-width:520px;margin:auto;padding:20px;color:#111;">
           <h2 style="margin:0 0 12px;">Application Received</h2>
-          <p>Hi ${creator.name},</p>
+          <p>Hi ${esc(creator.name)},</p>
           <p>Thanks for applying to the <strong>AMA-YAAR Creator Program</strong>. Our partnerships team is reviewing your profile and will notify you within 24–48 hours.</p>
-          <p style="font-size:13px;color:#555;">Platform: <strong>${creator.primaryPlatform}</strong> &bull; Handle: <strong>${creator.instagram || creator.youtube || creator.otherSocial || 'N/A'}</strong></p>
+          <p style="font-size:13px;color:#555;">Platform: <strong>${esc(creator.primaryPlatform)}</strong> &bull; Handle: <strong>${esc(creator.instagram || creator.youtube || creator.otherSocial || 'N/A')}</strong></p>
           <a href="${env.publicClientUrl}/creator/login" style="display:inline-block;margin-top:12px;padding:10px 18px;background:#111;color:#fff;text-decoration:none;border-radius:6px;font-size:13px;">Check Application Status</a>
         </div>
       `,
@@ -210,14 +238,14 @@ async function applyCreator({ userId, payload }) {
 
   notifyAdmins({
     event: 'newUser',
-    subject: `New Creator Application: ${creator.name} (@${creator.instagram || creator.primaryPlatform})`,
+    subject: `New Creator Application: ${String(creator.name).replace(/[\r\n]/g, ' ')} (@${String(creator.instagram || creator.primaryPlatform).replace(/[\r\n]/g, ' ')})`,
     html: `
       <div style="font-family:sans-serif;padding:16px;">
         <h2>New Creator Application</h2>
-        <p><strong>Name:</strong> ${creator.name}</p>
-        <p><strong>Platform:</strong> ${creator.primaryPlatform} (${creator.followerCount.toLocaleString()} followers)</p>
-        <p><strong>Email:</strong> ${creator.email} | <strong>Phone:</strong> ${creator.phone}</p>
-        <p><strong>Handle:</strong> ${creator.instagram || creator.youtube || 'N/A'}</p>
+        <p><strong>Name:</strong> ${esc(creator.name)}</p>
+        <p><strong>Platform:</strong> ${esc(creator.primaryPlatform)} (${(creator.followerCount || 0).toLocaleString()} followers)</p>
+        <p><strong>Email:</strong> ${esc(creator.email)} | <strong>Phone:</strong> ${esc(creator.phone)}</p>
+        <p><strong>Handle:</strong> ${esc(creator.instagram || creator.youtube || 'N/A')}</p>
         <a href="${env.adminUrl || ''}/creators" style="display:inline-block;margin-top:10px;padding:8px 14px;background:#111;color:#fff;text-decoration:none;border-radius:6px;">Review in Admin</a>
       </div>
     `,
@@ -251,18 +279,28 @@ async function trackClick({ creatorCode, ip, userAgent, sourceUrl, targetUrl }) 
   });
   if (!creator) return null;
 
-  await CreatorClick.create({
-    creator: creator._id,
-    creatorCode: creator.creatorCode,
-    ip,
-    userAgent,
-    sourceUrl,
-    targetUrl,
-  });
+  // Count one click per visitor (IP + browser) per 30 minutes, so reloads and scripted hits don't inflate clicks.
+  const recent = ip
+    ? await CreatorClick.exists({
+      creator: creator._id,
+      ip,
+      userAgent: String(userAgent || '').slice(0, 300),
+      createdAt: { $gte: new Date(Date.now() - CLICK_DEDUPE_MS) },
+    })
+    : null;
 
-  await Creator.findByIdAndUpdate(creator._id, {
-    $inc: { 'metrics.clicks': 1 },
-  });
+  if (!recent) {
+    await CreatorClick.create({
+      creator: creator._id,
+      creatorCode: creator.creatorCode,
+      ip,
+      userAgent: String(userAgent || '').slice(0, 300),
+      sourceUrl: String(sourceUrl || '').slice(0, 500),
+      targetUrl: String(targetUrl || '').slice(0, 500),
+    });
+
+    await Creator.updateOne({ _id: creator._id }, { $inc: { 'metrics.clicks': 1 } });
+  }
 
   const coupon = await Coupon.findOne({ code: creator.couponCode, isActive: true })
     .select('code discountType discountValue minOrderValue')
@@ -334,8 +372,14 @@ async function getCreatorDashboard(userId) {
     .sort({ createdAt: -1 })
     .lean();
 
+  // Conversion counts only orders that came through the link; coupon orders have no click behind them.
+  const linkOrders = await CommissionTransaction.countDocuments({
+    creator: current._id,
+    attributionType: 'link',
+    status: { $ne: 'reversed' },
+  });
   const conversionRate = current.metrics.clicks > 0
-    ? ((current.metrics.orders / current.metrics.clicks) * 100).toFixed(1)
+    ? Math.min(100, (linkOrders / current.metrics.clicks) * 100).toFixed(1)
     : '0.0';
 
   // Fetch admin-pinned featured products for this creator (if any)
@@ -393,10 +437,40 @@ async function updateFeaturedProductsAdmin(creatorId, productIds) {
   return creator;
 }
 
+function sanitizeBankDetails(input = {}) {
+  const clean = (value) => String(value ?? '').trim();
+  const details = {
+    accountHolderName: clean(input.accountHolderName).slice(0, 100),
+    accountNumber: clean(input.accountNumber).replace(/[\s-]/g, ''),
+    ifscCode: clean(input.ifscCode).toUpperCase(),
+    bankName: clean(input.bankName).slice(0, 100),
+    upiId: clean(input.upiId).toLowerCase(),
+  };
+
+  if (!details.accountNumber && !details.upiId) {
+    throw new ApiError(400, 'Add a UPI ID or a bank account.');
+  }
+  if (details.upiId && !/^[a-z0-9._-]{2,256}@[a-z][a-z0-9]{1,63}$/.test(details.upiId)) {
+    throw new ApiError(400, 'Enter a valid UPI ID, for example name@okhdfcbank.');
+  }
+  if (details.accountNumber) {
+    if (!/^\d{9,18}$/.test(details.accountNumber)) {
+      throw new ApiError(400, 'Account number must be 9 to 18 digits.');
+    }
+    if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(details.ifscCode)) {
+      throw new ApiError(400, 'Enter a valid IFSC code, for example HDFC0001234.');
+    }
+    if (!details.accountHolderName) {
+      throw new ApiError(400, 'Enter the account holder name.');
+    }
+  }
+  return details;
+}
+
 async function updateBankDetails(userId, bankDetails) {
   const creator = await Creator.findOneAndUpdate(
     { user: userId },
-    { $set: { bankDetails } },
+    { $set: { bankDetails: sanitizeBankDetails(bankDetails || {}) } },
     { new: true }
   );
   if (!creator) throw new ApiError(404, 'Creator not found');
@@ -408,9 +482,9 @@ async function requestPayout(userId, amount) {
   if (!creator) throw new ApiError(404, 'Creator not found');
   if (creator.status !== 'approved') throw new ApiError(403, 'Creator is not approved');
 
-  const requestedAmount = Number(amount);
+  const requestedAmount = Math.round(Number(amount) * 100) / 100;
   const minimumPayout = creatorMinPayout(creator);
-  if (!requestedAmount || requestedAmount < minimumPayout) {
+  if (!Number.isFinite(requestedAmount) || requestedAmount < minimumPayout) {
     throw new ApiError(400, `Minimum payout request amount is ₹${minimumPayout}`);
   }
 
@@ -418,24 +492,35 @@ async function requestPayout(userId, amount) {
   const payable = await Creator.findById(creator._id);
   if (!payable) throw new ApiError(404, 'Creator not found');
 
-  if (payable.wallet.available < requestedAmount) {
-    throw new ApiError(400, `Insufficient available balance. You have ₹${payable.wallet.available} available. Commission stays unpaid until the order is delivered and the return window has ended.`);
-  }
-
   if (!payable.bankDetails?.accountNumber && !payable.bankDetails?.upiId) {
     throw new ApiError(400, 'Please provide your bank account or UPI details before requesting a payout.');
   }
 
-  // Deduct from available and add to pending review
-  payable.wallet.available -= requestedAmount;
-  await payable.save();
+  // Take the money in one atomic step, so two requests at once cannot both spend the same balance.
+  const debited = await Creator.findOneAndUpdate(
+    { _id: payable._id, status: 'approved', 'wallet.available': { $gte: requestedAmount } },
+    { $inc: { 'wallet.available': -requestedAmount } },
+    { new: true }
+  );
+  if (!debited) {
+    const fresh = await Creator.findById(payable._id).select('wallet').lean();
+    const available = Number(fresh?.wallet?.available) || 0;
+    throw new ApiError(400, `Insufficient available balance. You have ₹${available} available. Commission stays unpaid until the order is delivered and the return window has ended.`);
+  }
 
-  const payout = await CreatorPayout.create({
-    creator: payable._id,
-    amount: requestedAmount,
-    bankDetails: payable.bankDetails,
-    status: 'requested',
-  });
+  let payout;
+  try {
+    payout = await CreatorPayout.create({
+      creator: payable._id,
+      amount: requestedAmount,
+      bankDetails: payable.bankDetails,
+      status: 'requested',
+    });
+  } catch (err) {
+    // Give the money back if the request could not be recorded.
+    await Creator.updateOne({ _id: payable._id }, { $inc: { 'wallet.available': requestedAmount } });
+    throw err;
+  }
 
   if (creator.email) {
     sendEmail({
@@ -444,7 +529,7 @@ async function requestPayout(userId, amount) {
       html: `
         <div style="font-family:sans-serif;max-width:520px;margin:auto;padding:20px;color:#111;">
           <h2 style="margin:0 0 12px;">Payout Request Received</h2>
-          <p>Hi ${creator.name},</p>
+          <p>Hi ${esc(creator.name)},</p>
           <p>We received your payout request for <strong>₹${requestedAmount}</strong>. Our finance team will process it shortly to your saved bank/UPI details.</p>
         </div>
       `,
@@ -469,9 +554,9 @@ async function requestPayout(userId, amount) {
     html: `
       <div style="font-family:sans-serif;padding:16px;">
         <h3>Creator Payout Request</h3>
-        <p><strong>Creator:</strong> ${creator.name} (${creator.creatorCode})</p>
+        <p><strong>Creator:</strong> ${esc(creator.name)} (${esc(creator.creatorCode)})</p>
         <p><strong>Amount:</strong> ₹${requestedAmount}</p>
-        <p><strong>UPI / Bank:</strong> ${creator.bankDetails.upiId || creator.bankDetails.accountNumber}</p>
+        <p><strong>UPI / Bank:</strong> ${esc(payable.bankDetails.upiId || payable.bankDetails.accountNumber)}</p>
       </div>
     `,
     text: `Creator ${creator.name} requested payout of ₹${requestedAmount}`,
@@ -606,9 +691,9 @@ async function requestCouponRenewal(userId) {
     html: `
       <div style="font-family:sans-serif;padding:16px;">
         <h2>Creator coupon request</h2>
-        <p><strong>${creator.name}</strong> asked for a new coupon because their code is <strong>${reasonLabel}</strong>.</p>
-        <p><strong>Email:</strong> ${creator.email}</p>
-        <p><strong>Code:</strong> ${creator.couponCode || 'Not set'}</p>
+        <p><strong>${esc(creator.name)}</strong> asked for a new coupon because their code is <strong>${esc(reasonLabel)}</strong>.</p>
+        <p><strong>Email:</strong> ${esc(creator.email)}</p>
+        <p><strong>Code:</strong> ${esc(creator.couponCode || 'Not set')}</p>
         <p>The request is pending in the admin creators list.</p>
         <a href="${env.adminUrl || ''}/creators" style="display:inline-block;margin-top:10px;padding:8px 14px;background:#111;color:#fff;text-decoration:none;border-radius:6px;">Review in Admin</a>
       </div>
@@ -622,7 +707,7 @@ async function requestCouponRenewal(userId) {
       subject: 'We received your AMA-YAAR coupon request',
       html: `
         <div style="font-family:sans-serif;max-width:520px;margin:auto;padding:20px;color:#111;">
-          <p>Hi ${creator.name},</p>
+          <p>Hi ${esc(creator.name)},</p>
           <p>We received your request for a new audience coupon because your current code is <strong>${reasonLabel}</strong>. It is pending with our team.</p>
         </div>
       `,
@@ -658,7 +743,21 @@ async function createCreatorCoupon(creator, code) {
     isActive: true,
     usageLimit: creatorCouponUses(creator),
     usedCount: 0,
+    creator: creator._id,
   });
+}
+
+// Turn off a creator's audience coupon (on rejection or suspension).
+async function deactivateCreatorCoupon(creator) {
+  if (!creator?.couponCode) return;
+  await Coupon.updateOne({ code: creator.couponCode }, { $set: { isActive: false } });
+}
+
+// A coupon with this code that was not made for this creator (for example a store coupon).
+function couponBelongsToOther(coupon, creator) {
+  if (coupon.creator) return !sameId(coupon.creator, creator._id);
+  // Older coupons have no owner: one made before the creator existed is not theirs.
+  return Boolean(coupon.createdAt && creator.createdAt && new Date(coupon.createdAt) < new Date(creator.createdAt));
 }
 
 async function issueNewCreatorCoupon(creator) {
@@ -698,7 +797,7 @@ async function fulfillCouponRequestAdmin(id, { couponUsageLimit, customerDiscoun
       subject: 'Your new AMA-YAAR creator coupon is ready',
       html: `
         <div style="font-family:sans-serif;max-width:520px;margin:auto;padding:20px;color:#111;">
-          <p>Hi ${creator.name},</p>
+          <p>Hi ${esc(creator.name)},</p>
           <p>Your coupon request is approved. Your new audience code is <strong>${creator.couponCode}</strong>.</p>
           <p>It gives <strong>${creatorDiscount(creator)}% off</strong> and can be used <strong>${uses}</strong> time${uses === 1 ? '' : 's'}.</p>
         </div>
@@ -752,7 +851,13 @@ async function syncCreatorCoupon(creator, { updateUses = false } = {}) {
     creator.couponCode = `AY${creator.creatorCode}`;
   }
 
-  const existingCoupon = await Coupon.findOne({ code: creator.couponCode });
+  let existingCoupon = await Coupon.findOne({ code: creator.couponCode });
+
+  if (existingCoupon && couponBelongsToOther(existingCoupon, creator)) {
+    // Never take over a coupon that someone else owns: give the creator a fresh code instead.
+    creator.couponCode = await generateFreshCouponCode(creator);
+    existingCoupon = null;
+  }
 
   if (!existingCoupon) {
     await createCreatorCoupon(creator, creator.couponCode).catch((err) => console.warn('Creator coupon create notice:', err.message));
@@ -768,6 +873,7 @@ async function syncCreatorCoupon(creator, { updateUses = false } = {}) {
   if (updateUses || !(Number(existingCoupon.usageLimit) > 0)) {
     existingCoupon.usageLimit = creatorCouponUses(creator);
   }
+  if (!existingCoupon.creator) existingCoupon.creator = creator._id;
   await existingCoupon.save();
 }
 
@@ -797,19 +903,24 @@ async function updateCreatorSettingsAdmin(id, { commissionRate, customerDiscount
     creator.minPayoutAmount = parsePayoutMinimum(minPayoutAmount);
   }
 
-  await creator.save();
-
   if (creator.status === 'approved') {
     await syncCreatorCoupon(creator, { updateUses: couponUsageLimit !== undefined });
   }
+
+  await creator.save();
 
   return creator;
 }
 
 async function updateCreatorStatusAdmin(id, { status, rejectionReason, commissionRate, customerDiscountRate, couponUsageLimit }) {
+  if (status !== undefined && !ADMIN_STATUSES.includes(status)) {
+    throw new ApiError(400, `Status must be one of: ${ADMIN_STATUSES.join(', ')}`);
+  }
+
   const creator = await Creator.findById(id);
   if (!creator) throw new ApiError(404, 'Creator not found');
 
+  const previousStatus = creator.status;
   creator.status = status || creator.status;
   if (rejectionReason !== undefined) creator.rejectionReason = rejectionReason;
   if (commissionRate !== undefined) creator.commissionRate = parsePercent(commissionRate, 'Commission rate');
@@ -823,26 +934,31 @@ async function updateCreatorStatusAdmin(id, { status, rejectionReason, commissio
   // If approved, create the audience coupon or update its discount and uses.
   if (status === 'approved') {
     await syncCreatorCoupon(creator, { updateUses: couponUsageLimit !== undefined });
+  } else if (status === 'rejected' || status === 'suspended') {
+    // Shoppers should not keep getting a discount from a creator who is not active.
+    await deactivateCreatorCoupon(creator);
   }
 
   await creator.save();
 
+  const statusChanged = Boolean(status) && status !== previousStatus;
+
   // Notify Creator & Admin on status change
   const clientBase = env.publicClientUrl;
-  if (creator.email && status) {
+  if (creator.email && statusChanged) {
     let subject = `AMA-YAAR Creator Application Update: ${status}`;
-    let bodyHtml = `<p>Hi ${creator.name}, your creator application status is now <strong>${status}</strong>.</p>`;
+    let bodyHtml = `<p>Hi ${esc(creator.name)}, your creator application status is now <strong>${esc(status)}</strong>.</p>`;
 
     if (status === 'approved') {
       subject = "You're Approved! Welcome to AMA-YAAR Creator Studio";
       bodyHtml = `
         <h2 style="margin:0 0 12px;">Welcome to AMA-YAAR Creators!</h2>
-        <p>Hi ${creator.name},</p>
+        <p>Hi ${esc(creator.name)},</p>
         <p>Your creator application has been <strong>approved</strong>. Your tracking link and audience discount code are now active:</p>
         <ul style="font-size:13px;line-height:1.7;">
           <li><strong>Referral Link:</strong> ${clientBase}?ref=${creator.creatorCode}</li>
           <li><strong>Discount Code:</strong> ${creator.couponCode} (${creatorDiscount(creator)}% off, ${creatorCouponUses(creator)} uses)</li>
-          <li><strong>Commission Rate:</strong> ${creator.commissionRate || 10}% on eligible sales</li>
+          <li><strong>Commission Rate:</strong> ${creatorCommissionRate(creator)}% on eligible sales</li>
         </ul>
         <a href="${clientBase}/creator/login" style="display:inline-block;margin-top:12px;padding:10px 18px;background:#111;color:#fff;text-decoration:none;border-radius:6px;font-size:13px;">Open Creator Studio</a>
       `;
@@ -850,23 +966,23 @@ async function updateCreatorStatusAdmin(id, { status, rejectionReason, commissio
       subject = 'Your AMA-YAAR Creator Application is Under Review';
       bodyHtml = `
         <h2 style="margin:0 0 12px;">Application Under Review</h2>
-        <p>Hi ${creator.name},</p>
+        <p>Hi ${esc(creator.name)},</p>
         <p>Our partnerships team is currently reviewing your creator profile. We will email you once a decision is made.</p>
       `;
     } else if (status === 'rejected') {
       subject = 'Update on Your AMA-YAAR Creator Application';
       bodyHtml = `
         <h2 style="margin:0 0 12px;">Application Not Approved</h2>
-        <p>Hi ${creator.name},</p>
-        <p>${creator.rejectionReason || 'Unfortunately, your creator application was not approved at this time. You can update your profile and reapply anytime.'}</p>
+        <p>Hi ${esc(creator.name)},</p>
+        <p>${esc(creator.rejectionReason || 'Unfortunately, your creator application was not approved at this time. You can update your profile and reapply anytime.')}</p>
         <a href="${clientBase}/pages/creator-application" style="display:inline-block;margin-top:12px;padding:10px 18px;background:#111;color:#fff;text-decoration:none;border-radius:6px;font-size:13px;">Update &amp; Reapply</a>
       `;
     } else if (status === 'suspended') {
       subject = 'Your AMA-YAAR Creator Account is Suspended';
       bodyHtml = `
         <h2 style="margin:0 0 12px;">Creator Access Suspended</h2>
-        <p>Hi ${creator.name},</p>
-        <p>${creator.rejectionReason || 'Your creator account has been suspended. Please contact our support team for details.'}</p>
+        <p>Hi ${esc(creator.name)},</p>
+        <p>${esc(creator.rejectionReason || 'Your creator account has been suspended. Please contact our support team for details.')}</p>
       `;
     }
 
@@ -878,11 +994,11 @@ async function updateCreatorStatusAdmin(id, { status, rejectionReason, commissio
     }).catch(() => {});
   }
 
-  if (status) {
+  if (statusChanged) {
     notifyAdmins({
       event: 'newUser',
       subject: `Creator Status Updated: ${creator.name} (${status})`,
-      html: `<div style="font-family:sans-serif;padding:16px;"><p>Creator <strong>${creator.name}</strong> (${creator.email}) status changed to <strong>${status}</strong>.</p></div>`,
+      html: `<div style="font-family:sans-serif;padding:16px;"><p>Creator <strong>${esc(creator.name)}</strong> (${esc(creator.email)}) status changed to <strong>${status}</strong>.</p></div>`,
       text: `Creator ${creator.name} status changed to ${status}`,
     }).catch(() => {});
   }
@@ -932,27 +1048,58 @@ async function listPayoutsAdmin(query = {}) {
   };
 }
 
-async function processPayoutAdmin(payoutId, { status, paymentReference, adminNotes }) {
+// Which statuses a payout may move to from each open status. paid, rejected and failed are final.
+const PAYOUT_TRANSITIONS = {
+  requested: ['under_review', 'approved', 'processing', 'paid', 'rejected', 'failed'],
+  under_review: ['approved', 'processing', 'paid', 'rejected', 'failed'],
+  approved: ['processing', 'paid', 'rejected', 'failed'],
+  processing: ['paid', 'rejected', 'failed'],
+};
+
+async function processPayoutAdmin(payoutId, { status, paymentReference, adminNotes } = {}) {
+  const allStatuses = CreatorPayout.schema.path('status').enumValues;
+  if (!status || !allStatuses.includes(status) || status === 'requested') {
+    throw new ApiError(400, 'Choose a valid payout status.');
+  }
+
   const payout = await CreatorPayout.findById(payoutId);
   if (!payout) throw new ApiError(404, 'Payout not found');
 
-  const creator = await Creator.findById(payout.creator);
-  if (!creator) throw new ApiError(404, 'Associated creator not found');
-
-  payout.status = status;
-  if (paymentReference) payout.paymentReference = paymentReference;
-  if (adminNotes) payout.adminNotes = adminNotes;
-
-  if (status === 'paid') {
-    payout.processedAt = new Date();
-    creator.wallet.paid += payout.amount;
-  } else if (status === 'rejected' || status === 'failed') {
-    // Refund back to available balance
-    creator.wallet.available += payout.amount;
+  const allowed = PAYOUT_TRANSITIONS[payout.status] || [];
+  if (!allowed.includes(status)) {
+    throw new ApiError(400, `This payout is already ${payout.status} and cannot be changed to ${status}.`);
   }
 
-  await creator.save();
-  await payout.save();
+  const reference = String(paymentReference || '').trim();
+  if (status === 'paid' && !reference) {
+    throw new ApiError(400, 'Enter the bank UTR or transaction reference to mark this payout as paid.');
+  }
+
+  const set = { status };
+  if (reference) set.paymentReference = reference;
+  if (adminNotes) set.adminNotes = String(adminNotes).trim();
+  if (['paid', 'rejected', 'failed'].includes(status)) set.processedAt = new Date();
+
+  // Move the payout only if nobody changed it in the meantime, so money moves exactly once.
+  const updated = await CreatorPayout.findOneAndUpdate(
+    { _id: payout._id, status: payout.status },
+    { $set: set },
+    { new: true }
+  );
+  if (!updated) {
+    throw new ApiError(409, 'This payout was just updated by someone else. Refresh and try again.');
+  }
+
+  if (status === 'paid') {
+    await Creator.updateOne({ _id: payout.creator }, { $inc: { 'wallet.paid': payout.amount } });
+  } else if (status === 'rejected' || status === 'failed') {
+    // Return the money to the creator's available balance.
+    await Creator.updateOne({ _id: payout.creator }, { $inc: { 'wallet.available': payout.amount } });
+  }
+
+  const creator = await Creator.findById(payout.creator).select('name email').lean();
+  if (!creator) return updated;
+  paymentReference = reference;
 
   if (creator.email) {
     const isPaid = status === 'paid';
@@ -964,13 +1111,13 @@ async function processPayoutAdmin(payoutId, { status, paymentReference, adminNot
       html: `
         <div style="font-family:sans-serif;max-width:520px;margin:auto;padding:20px;color:#111;">
           <h2 style="margin:0 0 12px;">${isPaid ? 'Payout Processed' : 'Payout Status Update'}</h2>
-          <p>Hi ${creator.name},</p>
+          <p>Hi ${esc(creator.name)},</p>
           <p>${
             isPaid
-              ? `Your payout of <strong>₹${payout.amount}</strong> has been marked as paid.${paymentReference ? ` Reference: <strong>${paymentReference}</strong>.` : ''}`
-              : `Your payout request of <strong>₹${payout.amount}</strong> was marked as <strong>${status}</strong> and returned to your available wallet balance.`
+              ? `Your payout of <strong>₹${payout.amount}</strong> has been marked as paid.${paymentReference ? ` Reference: <strong>${esc(paymentReference)}</strong>.` : ''}`
+              : `Your payout request of <strong>₹${payout.amount}</strong> was marked as <strong>${status}</strong>.${['rejected', 'failed'].includes(status) ? ' The amount was returned to your available wallet balance.' : ''}`
           }</p>
-          ${adminNotes ? `<p style="font-size:13px;color:#555;">Note: ${adminNotes}</p>` : ''}
+          ${adminNotes ? `<p style="font-size:13px;color:#555;">Note: ${esc(adminNotes)}</p>` : ''}
         </div>
       `,
       text: `Hi ${creator.name}, your payout of ₹${payout.amount} is now ${status}.`,
@@ -980,11 +1127,11 @@ async function processPayoutAdmin(payoutId, { status, paymentReference, adminNot
   notifyAdmins({
     event: 'newUser',
     subject: `Creator Payout ${status}: ₹${payout.amount} (${creator.name})`,
-    html: `<div style="font-family:sans-serif;padding:16px;"><p>Payout of <strong>₹${payout.amount}</strong> for <strong>${creator.name}</strong> was marked as <strong>${status}</strong>.</p></div>`,
+    html: `<div style="font-family:sans-serif;padding:16px;"><p>Payout of <strong>₹${payout.amount}</strong> for <strong>${esc(creator.name)}</strong> was marked as <strong>${status}</strong>.</p></div>`,
     text: `Creator payout ₹${payout.amount} for ${creator.name} marked as ${status}.`,
   }).catch(() => {});
 
-  return payout;
+  return updated;
 }
 
 // ----------------- HOOK FOR ORDERS -----------------
@@ -1018,102 +1165,132 @@ async function returnWindowDays(order) {
   return Math.max(fallback, ...specific);
 }
 
-function moveWallet(creator, from, to, amount) {
-  if (!amount || from === to) return;
-  if (from === 'available') creator.wallet.available = Math.max(0, (creator.wallet.available || 0) - amount);
-  if (from === 'pending') creator.wallet.pending = Math.max(0, (creator.wallet.pending || 0) - amount);
-  if (from === 'approved') creator.wallet.approved = Math.max(0, (creator.wallet.approved || 0) - amount);
-  if (to === 'available') creator.wallet.available = (creator.wallet.available || 0) + amount;
-  if (to === 'pending') creator.wallet.pending = (creator.wallet.pending || 0) + amount;
+const OPEN_TX_STATUSES = ['pending', 'approved', 'available'];
+
+function walletPath(status) {
+  if (status === 'available') return 'wallet.available';
+  if (status === 'approved') return 'wallet.approved';
+  return 'wallet.pending';
 }
 
-function walletBucket(status) {
-  if (status === 'available') return 'available';
-  if (status === 'approved') return 'approved';
-  return 'pending';
+function addInc(inc, path, amount) {
+  if (!amount) return;
+  inc[path] = (inc[path] || 0) + amount;
 }
 
-function markUnearned(creator, transaction) {
-  if (transaction.earned === false) return;
-  creator.metrics.commissionsEarned = Math.max(
-    0,
-    (creator.metrics.commissionsEarned || 0) - (transaction.commissionAmount || 0)
-  );
-  transaction.earned = false;
+// Wallet and metric changes are applied with $inc, so parallel updates never overwrite each other.
+async function incCreator(creatorId, inc) {
+  const clean = Object.fromEntries(Object.entries(inc).filter(([, value]) => value));
+  if (!Object.keys(clean).length) return;
+  await Creator.updateOne({ _id: creatorId }, { $inc: clean });
 }
 
-function markEarned(creator, transaction) {
-  if (transaction.earned !== true) {
-    if (transaction.earned === false) {
-      creator.metrics.commissionsEarned = (creator.metrics.commissionsEarned || 0) + (transaction.commissionAmount || 0);
-    }
-    transaction.earned = true;
-  }
+function hasOpenReturn(orderId) {
+  return ReturnRequest.exists({ order: orderId, status: { $in: OPEN_RETURN_STATUSES } });
 }
 
-async function syncCommissionTransaction(transaction) {
-  if (!transaction || transaction.status === 'reversed' || transaction.status === 'paid') return transaction;
+const ORDER_FIELDS_FOR_SYNC = 'status statusHistory items updatedAt createdAt';
 
-  const order = await Order.findById(transaction.order)
-    .select('status statusHistory items updatedAt createdAt')
-    .lean();
+async function syncCommissionTransaction(transaction, preloadedOrder) {
+  if (!transaction || !OPEN_TX_STATUSES.includes(transaction.status)) return transaction;
+
+  const order = preloadedOrder
+    || await Order.findById(transaction.order).select(ORDER_FIELDS_FOR_SYNC).lean();
   if (!order) return transaction;
 
   if (CLOSED_ORDER_STATUSES.includes(order.status)) {
     return reverseOrderCommission(order._id, `Order ${order.status}`);
   }
 
-  const creator = await Creator.findById(transaction.creator);
-  if (!creator) return transaction;
-
   const deliveredAt = order.status === 'delivered' ? deliveredAtOf(order) : null;
   let availableAt = null;
   let shouldEarn = false;
   if (deliveredAt) {
     const days = await returnWindowDays(order);
-    availableAt = new Date(deliveredAt.getTime() + days * 24 * 60 * 60 * 1000);
-    shouldEarn = Date.now() >= availableAt.getTime();
+    availableAt = new Date(deliveredAt.getTime() + days * DAY_MS);
+    // A return still being handled keeps the commission on hold, even after the window.
+    shouldEarn = Date.now() >= availableAt.getTime() && !(await hasOpenReturn(order._id));
   }
 
-  transaction.availableAt = availableAt;
-  const amount = transaction.commissionAmount || 0;
-  const bucket = walletBucket(transaction.status);
+  let target = 'pending';
+  if (shouldEarn) target = 'available';
+  // Once released for a delivered order it stays released; a later return is taken back on reversal.
+  else if (transaction.status === 'available' && order.status === 'delivered') target = 'available';
 
-  if (shouldEarn) {
-    if (bucket !== 'available') moveWallet(creator, bucket, 'available', amount);
-    markEarned(creator, transaction);
-    transaction.status = 'available';
-  } else if (transaction.status === 'available' && transaction.earned !== true && (creator.wallet.available || 0) >= amount) {
-    moveWallet(creator, 'available', 'pending', amount);
-    markUnearned(creator, transaction);
-    transaction.status = 'pending';
-  } else if (transaction.status === 'available') {
-    if (transaction.earned !== false) transaction.earned = true;
-  } else {
-    if (bucket !== 'pending') moveWallet(creator, bucket, 'pending', amount);
-    markUnearned(creator, transaction);
-    transaction.status = 'pending';
+  const sameTime = (transaction.availableAt ? new Date(transaction.availableAt).getTime() : null)
+    === (availableAt ? availableAt.getTime() : null);
+
+  if (target === transaction.status) {
+    if (!sameTime) {
+      await CommissionTransaction.updateOne({ _id: transaction._id }, { $set: { availableAt } });
+      transaction.availableAt = availableAt;
+    }
+    return transaction;
   }
 
-  await creator.save();
-  await transaction.save();
-  return transaction;
+  // Move the transaction only if it is still where we read it, so its money moves once.
+  const updated = await CommissionTransaction.findOneAndUpdate(
+    { _id: transaction._id, status: transaction.status },
+    { $set: { status: target, availableAt, earned: target === 'available' } },
+    { new: true }
+  );
+  if (!updated) return CommissionTransaction.findById(transaction._id);
+
+  const amount = Number(transaction.commissionAmount) || 0;
+  const inc = {};
+  addInc(inc, walletPath(transaction.status), -amount);
+  addInc(inc, walletPath(target), amount);
+  const wasCounted = transaction.earned !== false;
+  const nowCounted = target === 'available';
+  if (wasCounted && !nowCounted) addInc(inc, 'metrics.commissionsEarned', -amount);
+  if (!wasCounted && nowCounted) addInc(inc, 'metrics.commissionsEarned', amount);
+  await incCreator(transaction.creator, inc);
+
+  return updated;
 }
 
 async function releaseDueCommissions(creatorId) {
-  const filter = { status: { $in: ['pending', 'approved', 'available'] } };
+  const filter = { status: { $in: OPEN_TX_STATUSES } };
   if (creatorId) filter.creator = creatorId;
   const transactions = await CommissionTransaction.find(filter);
+  if (!transactions.length) return;
+
+  const orders = await Order.find({ _id: { $in: transactions.map((tx) => tx.order) } })
+    .select(ORDER_FIELDS_FOR_SYNC)
+    .lean();
+  const ordersById = new Map(orders.map((order) => [String(order._id), order]));
+
   for (const transaction of transactions) {
     try {
-      await syncCommissionTransaction(transaction);
+      await syncCommissionTransaction(transaction, ordersById.get(String(transaction.order)));
     } catch (err) {
       console.error('[releaseDueCommissions] Error:', err.message);
     }
   }
 }
 
-function linesFromOrder(order, commissionAmount) {
+// The goods value commission is paid on: after the coupon, and (by default) without GST.
+// Admin setting creatorCommissionBase = 'incl_gst' pays on the value including GST instead.
+async function commissionBaseFor(order) {
+  const net = Math.max(0, (Number(order?.subtotal) || 0) - (Number(order?.couponDiscount) || 0));
+  let settings = null;
+  try {
+    settings = await settingService.getDeliverySettings();
+  } catch (_) {}
+  if (settings?.creatorCommissionBase === 'incl_gst') {
+    // Goods value as the customer paid it, GST included.
+    if (order?.gstInclusive) return net;
+    return Math.round(net + (Number(order?.goodsTax ?? order?.tax) || 0));
+  }
+  if (Number.isFinite(Number(order?.goodsValueExGst)) && order?.goodsValueExGst !== null && order?.goodsValueExGst !== undefined) {
+    return Math.round(Number(order.goodsValueExGst));
+  }
+  // Older orders: prices that included GST have it taken out.
+  if (order?.gstInclusive) return Math.max(0, Math.round(net - (Number(order.goodsTax ?? order.tax) || 0)));
+  return Math.round(net);
+}
+
+function linesFromOrder(order, commissionAmount, eligibleValue) {
   const grouped = new Map();
   for (const item of order?.items || []) {
     if (!item?.product) continue;
@@ -1133,7 +1310,9 @@ function linesFromOrder(order, commissionAmount) {
 
   const groups = [...grouped.values()];
   const grossTotal = groups.reduce((sum, line) => sum + line.gross, 0);
-  const net = Math.max(0, Number(order?.subtotal || grossTotal) - Number(order?.couponDiscount || 0));
+  const net = eligibleValue !== undefined
+    ? Math.max(0, Number(eligibleValue) || 0)
+    : Math.max(0, Number(order?.subtotal || grossTotal) - Number(order?.couponDiscount || 0));
   const commissionTotal = Math.max(0, Math.round(Number(commissionAmount) || 0));
   let assignedCommission = 0;
 
@@ -1230,61 +1409,75 @@ async function getCreatorProductStatsAdmin(id) {
   return { products };
 }
 
+async function findApprovedCreator(query) {
+  return Creator.findOne({ ...query, status: 'approved' });
+}
+
 async function attributeOrderCommission({ order, creatorCode, couponCode }) {
   try {
-    if (!order || order.status === 'cancelled') return null;
+    if (!order || CLOSED_ORDER_STATUSES.includes(order.status)) return null;
+
+    // Online orders count only once the payment is verified; abandoned payments earn nothing.
+    const provider = String(order.paymentInfo?.provider || '').toLowerCase();
+    if (provider !== 'cod' && order.paymentInfo?.status !== 'paid') return null;
 
     // Prevent duplicate commission attribution for the same order
     const existingTx = await CommissionTransaction.findOne({ order: order._id });
     if (existingTx) return existingTx;
 
     let creator = null;
-    let attributionType = 'link';
+    let attributionType = 'coupon';
+    let source = couponCode;
 
-    if (creatorCode) {
-      creator = await Creator.findOne({
-        creatorCode: String(creatorCode).toUpperCase().trim(),
-        status: 'approved',
-      });
+    // The coupon the shopper typed is the clearest signal, so it wins over an older link click.
+    if (couponCode) {
+      creator = await findApprovedCreator({ couponCode: String(couponCode).toUpperCase().trim() });
     }
-
-    if (!creator && couponCode) {
-      creator = await Creator.findOne({
-        couponCode: String(couponCode).toUpperCase().trim(),
-        status: 'approved',
-      });
-      if (creator) attributionType = 'coupon';
+    if (!creator && creatorCode) {
+      creator = await findApprovedCreator({ creatorCode: String(creatorCode).toUpperCase().trim() });
+      attributionType = 'link';
+      source = creatorCode;
     }
 
     if (!creator) return null;
 
-    // Eligible order value is net subtotal (excluding shipping and taxes)
-    const eligibleOrderValue = Math.max(0, (order.subtotal || 0) - (order.couponDiscount || 0));
-    const rate = creator.commissionRate || 10;
+    // Creators do not earn commission on their own purchases.
+    if (order.user && sameId(order.user, creator.user)) return null;
+
+    // Eligible value: goods after coupon, without GST (admin setting), never shipping or fees.
+    const eligibleOrderValue = await commissionBaseFor(order);
+    const rate = creatorCommissionRate(creator);
     const commissionAmount = Math.round((eligibleOrderValue * rate) / 100);
 
     if (commissionAmount <= 0) return null;
 
     // Money is tracked, but it is not earned until delivery and the return window.
-    const transaction = await CommissionTransaction.create({
-      creator: creator._id,
-      order: order._id,
-      orderNumber: order.orderNumber,
-      eligibleOrderValue,
-      commissionRate: rate,
-      commissionAmount,
-      status: 'pending',
-      earned: false,
-      attributionType,
-      notes: `Attributed from ${attributionType}: ${creatorCode || couponCode}`,
-      products: linesFromOrder(order, commissionAmount),
+    let transaction;
+    try {
+      transaction = await CommissionTransaction.create({
+        creator: creator._id,
+        order: order._id,
+        orderNumber: order.orderNumber,
+        eligibleOrderValue,
+        commissionRate: rate,
+        commissionAmount,
+        status: 'pending',
+        earned: false,
+        attributionType,
+        notes: `Attributed from ${attributionType}: ${source}`,
+        products: linesFromOrder(order, commissionAmount, eligibleOrderValue),
+      });
+    } catch (err) {
+      // Another request attributed this order at the same moment.
+      if (err?.code === 11000) return CommissionTransaction.findOne({ order: order._id });
+      throw err;
+    }
+
+    await incCreator(creator._id, {
+      'wallet.pending': commissionAmount,
+      'metrics.orders': 1,
+      'metrics.sales': eligibleOrderValue,
     });
-
-    creator.wallet.pending = (creator.wallet.pending || 0) + commissionAmount;
-    creator.metrics.orders += 1;
-    creator.metrics.sales += eligibleOrderValue;
-
-    await creator.save();
     return syncCommissionTransaction(transaction);
   } catch (err) {
     console.error('[attributeOrderCommission] Error:', err.message);
@@ -1296,7 +1489,7 @@ async function confirmOrderCommission(orderId) {
   try {
     const transaction = await CommissionTransaction.findOne({
       order: orderId,
-      status: { $in: ['pending', 'approved', 'available'] },
+      status: { $in: OPEN_TX_STATUSES },
     });
     if (!transaction) return null;
     return syncCommissionTransaction(transaction);
@@ -1306,44 +1499,117 @@ async function confirmOrderCommission(orderId) {
   }
 }
 
+// Take back the whole remaining commission of an order (cancelled, returned or refunded).
+// If the money was already released and paid out, the available balance goes below zero
+// and is recovered from the creator's next earnings.
 async function reverseOrderCommission(orderId, reason = 'Order cancelled or returned') {
   try {
     const transaction = await CommissionTransaction.findOne({
       order: orderId,
-      status: { $in: ['pending', 'approved', 'available'] },
+      status: { $in: OPEN_TX_STATUSES },
     });
     if (!transaction) return null;
 
-    const creator = await Creator.findById(transaction.creator);
-    if (!creator) return null;
+    const amount = Number(transaction.commissionAmount) || 0;
+    const updated = await CommissionTransaction.findOneAndUpdate(
+      { _id: transaction._id, status: transaction.status },
+      {
+        $set: {
+          status: 'reversed',
+          earned: false,
+          notes: `${transaction.notes || ''} | Reversed: ${reason}`.trim(),
+        },
+        $inc: { reversedAmount: amount },
+      },
+      { new: true }
+    );
+    if (!updated) return null;
 
-    const amount = transaction.commissionAmount || 0;
-    if (transaction.status === 'available') {
-      creator.wallet.available = Math.max(0, (creator.wallet.available || 0) - amount);
-    } else if (transaction.status === 'pending') {
-      creator.wallet.pending = Math.max(0, (creator.wallet.pending || 0) - amount);
-    } else if (transaction.status === 'approved') {
-      creator.wallet.approved = Math.max(0, (creator.wallet.approved || 0) - amount);
-    }
+    const inc = {};
+    addInc(inc, walletPath(transaction.status), -amount);
+    addInc(inc, 'wallet.reversed', amount);
+    addInc(inc, 'metrics.orders', -1);
+    addInc(inc, 'metrics.sales', -(Number(transaction.eligibleOrderValue) || 0));
+    if (transaction.earned !== false) addInc(inc, 'metrics.commissionsEarned', -amount);
+    await incCreator(transaction.creator, inc);
 
-    creator.wallet.reversed = (creator.wallet.reversed || 0) + amount;
-    creator.metrics.orders = Math.max(0, (creator.metrics.orders || 1) - 1);
-    creator.metrics.sales = Math.max(0, (creator.metrics.sales || transaction.eligibleOrderValue) - transaction.eligibleOrderValue);
-    if (transaction.earned !== false) {
-      creator.metrics.commissionsEarned = Math.max(0, (creator.metrics.commissionsEarned || amount) - amount);
-    }
-    transaction.earned = false;
-
-    transaction.status = 'reversed';
-    transaction.notes = `${transaction.notes || ''} | Reversed: ${reason}`.trim();
-
-    await creator.save();
-    await transaction.save();
-    return transaction;
+    return updated;
   } catch (err) {
     console.error('[reverseOrderCommission] Error:', err.message);
     return null;
   }
+}
+
+// Take back only the commission for one returned item; the rest of the order still earns.
+async function reverseOrderItemCommission(orderId, orderItemId, reason = 'Item returned') {
+  try {
+    if (!orderItemId) return reverseOrderCommission(orderId, reason);
+
+    const transaction = await CommissionTransaction.findOne({
+      order: orderId,
+      status: { $in: OPEN_TX_STATUSES },
+    });
+    if (!transaction) return null;
+    if ((transaction.reversedItems || []).some((id) => sameId(id, orderItemId))) return transaction;
+
+    const order = await Order.findById(orderId).select('items').lean();
+    const items = order?.items || [];
+    const item = items.find((line) => sameId(line._id, orderItemId));
+    if (!item) return reverseOrderCommission(orderId, reason);
+
+    const gross = (line) => (Number(line.price) || 0) * (Number(line.quantity) || 0);
+    const alreadyReturned = new Set((transaction.reversedItems || []).map(String));
+    const remainingGross = items
+      .filter((line) => !alreadyReturned.has(String(line._id)))
+      .reduce((sum, line) => sum + gross(line), 0);
+    const itemGross = gross(item);
+
+    // The last item left in the order (or one we cannot price) takes back everything.
+    if (remainingGross <= 0 || itemGross >= remainingGross) {
+      return reverseOrderCommission(orderId, reason);
+    }
+
+    const share = itemGross / remainingGross;
+    const remainingCommission = Number(transaction.commissionAmount) || 0;
+    const commissionCut = Math.min(remainingCommission, Math.round(remainingCommission * share));
+    const valueCut = Math.round((Number(transaction.eligibleOrderValue) || 0) * share);
+
+    const updated = await CommissionTransaction.findOneAndUpdate(
+      { _id: transaction._id, status: transaction.status, reversedItems: { $ne: item._id } },
+      {
+        $inc: {
+          commissionAmount: -commissionCut,
+          eligibleOrderValue: -valueCut,
+          reversedAmount: commissionCut,
+          'products.$[line].quantity': -(Number(item.quantity) || 0),
+          'products.$[line].sales': -valueCut,
+          'products.$[line].commissionAmount': -commissionCut,
+        },
+        $push: { reversedItems: item._id },
+        $set: { notes: `${transaction.notes || ''} | Item returned (-₹${commissionCut}): ${reason}`.trim() },
+      },
+      { new: true, arrayFilters: [{ 'line.product': item.product }] }
+    );
+    if (!updated) return null;
+
+    const inc = {};
+    addInc(inc, walletPath(transaction.status), -commissionCut);
+    addInc(inc, 'wallet.reversed', commissionCut);
+    addInc(inc, 'metrics.sales', -valueCut);
+    if (transaction.earned !== false) addInc(inc, 'metrics.commissionsEarned', -commissionCut);
+    await incCreator(transaction.creator, inc);
+
+    return updated;
+  } catch (err) {
+    console.error('[reverseOrderItemCommission] Error:', err.message);
+    return null;
+  }
+}
+
+// Is this coupon code the audience coupon of the given user's own creator profile?
+async function isOwnCreatorCoupon(userId, code) {
+  if (!userId || !code) return false;
+  return Boolean(await Creator.exists({ user: userId, couponCode: String(code).toUpperCase().trim() }));
 }
 
 module.exports = {
@@ -1366,4 +1632,7 @@ module.exports = {
   attributeOrderCommission,
   confirmOrderCommission,
   reverseOrderCommission,
+  reverseOrderItemCommission,
+  releaseDueCommissions,
+  isOwnCreatorCoupon,
 };

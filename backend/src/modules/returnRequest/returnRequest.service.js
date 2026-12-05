@@ -3,10 +3,11 @@ const Order = require('../order/order.model');
 const Notification = require('../notification/notification.model');
 const ApiError = require('../../utils/ApiError');
 const { notifyAdmins } = require('../notification/adminNotifier');
-const { reverseOrderCommission } = require('../creator/creator.service');
+const { reverseOrderItemCommission } = require('../creator/creator.service');
 const { sendEmail } = require('../../config/mailer');
 const User = require('../user/user.model');
 const { emitAdminEvent } = require('../../config/socket');
+const { itemPaidAmount, refundableRemaining, round2 } = require('../order/orderMoney');
 
 const RETURN_LABELS = {
   requested: 'Return requested',
@@ -41,7 +42,7 @@ async function emailCustomerReturn({ to, name, orderNumber, productName, status 
 async function list(user, query = {}) {
   const { status, page = 1, limit = 20 } = query;
   const filter = {};
-  if (user.role !== 'admin') {
+  if (!['admin', 'superadmin'].includes(user.role)) {
     filter.user = user.id;
   }
   if (status) filter.status = status;
@@ -68,7 +69,7 @@ async function list(user, query = {}) {
 
 async function getById(id, user) {
   const query = { _id: id };
-  if (user.role !== 'admin') query.user = user.id;
+  if (!['admin', 'superadmin'].includes(user.role)) query.user = user.id;
 
   const doc = await ReturnRequest.findOne(query)
     .populate('user', 'name email phone')
@@ -87,7 +88,9 @@ async function create(userId, data) {
   if (!order) throw new ApiError(404, 'Order not found');
 
   const item = order.items.find((i) => i._id.toString() === orderItemId) || order.items[0];
-  const refundAmount = item ? item.price * item.quantity : order.total;
+  // Suggest what the customer actually paid for this item (after coupon, with its GST),
+  // never more than is still refundable on the order.
+  const refundAmount = Math.min(itemPaidAmount(order, item), refundableRemaining(order));
 
   const returnReq = await ReturnRequest.create({
     order: orderId,
@@ -156,9 +159,53 @@ async function updateStatus(id, { status, refundAmount, adminComment }) {
   const valid = ['requested', 'approved', 'rejected', 'picked_up', 'verified', 'refunded'];
   if (!valid.includes(status)) throw new ApiError(400, 'Invalid status');
 
+  const existing = await ReturnRequest.findById(id);
+  if (!existing) throw new ApiError(404, 'Return request not found');
+
   const updateData = { status };
-  if (refundAmount !== undefined) updateData.refundAmount = refundAmount;
-  if (status === 'refunded') updateData.refundStatus = 'processed';
+  if (refundAmount !== undefined) {
+    const value = round2(refundAmount);
+    if (!(value >= 0)) throw new ApiError(400, 'Refund amount must be a positive number.');
+    updateData.refundAmount = value;
+  }
+
+  if (status === 'refunded' && existing.refundStatus !== 'processed') {
+    // Give the money back now: through Razorpay for online payments, or recorded as paid by hand for COD.
+    const order = await Order.findById(existing.order);
+    if (!order) throw new ApiError(404, 'Order not found');
+    const remaining = refundableRemaining(order);
+    // No amount given: refund what the customer paid for this item (capped at what is left).
+    const returnedItem = order.items.find((line) => String(line._id) === String(existing.orderItem));
+    const amount = round2(
+      updateData.refundAmount
+      ?? (Number(existing.refundAmount) > 0 ? existing.refundAmount : Math.min(itemPaidAmount(order, returnedItem), remaining))
+    );
+    if (!(amount > 0)) throw new ApiError(400, 'Enter the amount to refund.');
+    if (amount > remaining + 0.001) {
+      throw new ApiError(400, `Only ₹${remaining} of this order can still be refunded.`);
+    }
+
+    const { sendRefund } = require('../payment/payment.service');
+    const result = await sendRefund(order, amount, { reason: 'return', returnId: String(existing._id) });
+    if (result.manual) {
+      order.refundedAmount = round2((Number(order.refundedAmount) || 0) + amount);
+      updateData.refundNote = 'Cash on Delivery order: refund paid outside the payment gateway';
+    } else if (!result.ok) {
+      await ReturnRequest.updateOne({ _id: existing._id }, { $set: { refundStatus: 'failed', refundNote: result.error } });
+      throw new ApiError(502, `Refund failed: ${result.error}`);
+    } else {
+      updateData.refundId = result.refundId;
+    }
+    updateData.refundStatus = 'processed';
+    updateData.refundAmount = amount;
+    if (refundableRemaining(order) <= 0 && ['paid', 'refund_pending'].includes(order.paymentInfo?.status)) {
+      order.paymentInfo.status = 'refunded';
+    }
+    await order.save();
+  } else if (status === 'refunded') {
+    // Already refunded: do not send money again.
+    delete updateData.refundAmount;
+  }
 
   const doc = await ReturnRequest.findByIdAndUpdate(id, updateData, { new: true })
     .populate('user', 'name email')
@@ -195,9 +242,9 @@ async function updateStatus(id, { status, refundAmount, adminComment }) {
     });
   } catch (_) {}
 
-  // Reverse creator commission if return is approved/refunded
+  // Take back the creator commission for the returned item only (once it is verified or refunded)
   if (['refunded', 'verified'].includes(status)) {
-    reverseOrderCommission(doc.order?._id || doc.order, `Return ${status}: ${adminComment || ''}`).catch((err) =>
+    reverseOrderItemCommission(doc.order?._id || doc.order, doc.orderItem, `Return ${status}: ${adminComment || ''}`).catch((err) =>
       console.warn('Commission reversal on return notice:', err.message)
     );
   }

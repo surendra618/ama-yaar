@@ -8,7 +8,7 @@ const checkAvailability = asyncHandler(async (req, res) => {
 });
 
 const apply = asyncHandler(async (req, res) => {
-  const userId = req.user?.id || req.user?._id || null;
+  const userId = req.user.id || req.user._id;
   const data = await service.applyCreator({
     userId,
     payload: req.body,

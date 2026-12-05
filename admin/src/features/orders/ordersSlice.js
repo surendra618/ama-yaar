@@ -35,7 +35,7 @@ const ordersSlice = createSlice({
   name: 'orders',
   initialState: {
     items: [],
-    kpis: { orders: 0, revenue: 0, avgOrderValue: 0, paid: 0, pendingPayment: 0, delivered: 0 },
+    kpis: { orders: 0, revenue: 0, gst: 0, revenueExGst: 0, avgOrderValue: 0, paid: 0, pendingPayment: 0, delivered: 0 },
     overdueCount: 0,
     pagination: { page: 1, limit: 20, total: 0, pages: 1 },
     current: null,

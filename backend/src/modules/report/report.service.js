@@ -2,6 +2,7 @@ const Order = require('../order/order.model');
 const User = require('../user/user.model');
 const Product = require('../product/product.model');
 const Category = require('../category/category.model');
+const { SALE_MATCH, NET_REVENUE } = require('../order/revenue');
 
 async function getSalesReport({ range = '30d' }) {
   const days = range === '7d' ? 7 : range === '90d' ? 90 : range === '1y' ? 365 : 30;
@@ -10,16 +11,12 @@ async function getSalesReport({ range = '30d' }) {
   startDate.setHours(0, 0, 0, 0);
 
   const salesTrend = await Order.aggregate([
-    {
-      $match: {
-        createdAt: { $gte: startDate },
-        status: { $nin: ['cancelled'] },
-      },
-    },
+    { $match: { createdAt: { $gte: startDate }, ...SALE_MATCH } },
     {
       $group: {
         _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt' } },
-        totalSales: { $sum: '$total' },
+        totalSales: { $sum: NET_REVENUE },
+        gst: { $sum: { $ifNull: ['$tax', 0] } },
         orderCount: { $sum: 1 },
         discounts: { $sum: { $add: ['$productDiscount', '$couponDiscount'] } },
       },
@@ -28,18 +25,14 @@ async function getSalesReport({ range = '30d' }) {
   ]);
 
   const summary = await Order.aggregate([
-    {
-      $match: {
-        createdAt: { $gte: startDate },
-        status: { $nin: ['cancelled'] },
-      },
-    },
+    { $match: { createdAt: { $gte: startDate }, ...SALE_MATCH } },
     {
       $group: {
         _id: null,
-        totalRevenue: { $sum: '$total' },
+        totalRevenue: { $sum: NET_REVENUE },
+        totalGst: { $sum: { $ifNull: ['$tax', 0] } },
         totalOrders: { $sum: 1 },
-        avgOrderValue: { $avg: '$total' },
+        avgOrderValue: { $avg: NET_REVENUE },
         totalDiscounts: { $sum: { $add: ['$productDiscount', '$couponDiscount'] } },
       },
     },
@@ -58,11 +51,11 @@ async function getRevenueReport({ range = '30d' }) {
   startDate.setDate(startDate.getDate() - days);
 
   const byPaymentMethod = await Order.aggregate([
-    { $match: { createdAt: { $gte: startDate }, status: { $nin: ['cancelled'] } } },
+    { $match: { createdAt: { $gte: startDate }, ...SALE_MATCH } },
     {
       $group: {
         _id: '$paymentInfo.provider',
-        revenue: { $sum: '$total' },
+        revenue: { $sum: NET_REVENUE },
         orders: { $sum: 1 },
       },
     },
@@ -84,6 +77,7 @@ async function getRevenueReport({ range = '30d' }) {
 
 async function getProductPerformanceReport() {
   const topProducts = await Order.aggregate([
+    { $match: SALE_MATCH },
     { $unwind: '$items' },
     {
       $group: {

@@ -82,6 +82,15 @@ export default function OrderDetailsPage() {
 
   if (!order) return <Loader label="Loading order details…" />;
 
+  // GST added on top of the listed amounts vs already inside them (tax-inclusive prices).
+  const taxSplit = (() => {
+    const tax = Math.max(0, Number(order.tax) || 0);
+    const base = (Number(order.subtotal) || 0) - (Number(order.couponDiscount) || 0)
+      + (Number(order.deliveryCharge) || 0) + (Number(order.platformFee) || 0);
+    const added = Math.min(tax, Math.max(0, Math.round((Number(order.total) || 0) - base)));
+    return { added, included: Math.max(0, tax - added) };
+  })();
+
   const handleUpdateStatus = async (e) => {
     e.preventDefault();
     await dispatch(updateOrderStatus({ id, status: nextStatus, note }));
@@ -923,19 +932,25 @@ export default function OrderDetailsPage() {
           ))}
         </div>
 
-        {/* Pricing Breakdown Summary */}
+        {/* Pricing Breakdown Summary: the lines above the total add up to it. */}
         <div className="bg-slate-50/80 p-5 border-t border-slate-200 space-y-2 text-sm">
+          {order.productDiscount > 0 && (
+            <>
+              <div className="flex justify-between text-slate-500 font-medium">
+                <span>MRP total</span>
+                <span>₹{((order.subtotal || 0) + (order.productDiscount || 0)).toLocaleString('en-IN')}</span>
+              </div>
+              <div className="flex justify-between text-emerald-600 font-semibold">
+                <span>Product Discount</span>
+                <span>-₹{order.productDiscount?.toLocaleString('en-IN')}</span>
+              </div>
+            </>
+          )}
+
           <div className="flex justify-between text-slate-600 font-medium">
-            <span>Subtotal</span>
+            <span>Subtotal (selling price)</span>
             <span className="font-semibold text-slate-800">₹{order.subtotal?.toLocaleString('en-IN')}</span>
           </div>
-
-          {order.productDiscount > 0 && (
-            <div className="flex justify-between text-emerald-600 font-semibold">
-              <span>Product Discount</span>
-              <span>-₹{order.productDiscount?.toLocaleString('en-IN')}</span>
-            </div>
-          )}
 
           {order.couponDiscount > 0 && (
             <div className="flex justify-between text-emerald-600 font-semibold">
@@ -955,33 +970,17 @@ export default function OrderDetailsPage() {
             )}
           </div>
 
-          <div className="flex justify-between text-slate-600 font-medium">
-            <span>{order.gstLabel || 'Tax (GST)'}</span>
-            <span className="font-semibold text-slate-800">₹{order.tax?.toLocaleString('en-IN')}</span>
-          </div>
-          {order.cgst > 0 && (
-            <div className="flex justify-between text-slate-500 text-xs font-medium">
-              <span>CGST{order.cgstRate != null ? ` @ ${order.cgstRate}%` : ''}</span>
-              <span>₹{order.cgst?.toLocaleString('en-IN')}</span>
-            </div>
-          )}
-          {order.sgst > 0 && (
-            <div className="flex justify-between text-slate-500 text-xs font-medium">
-              <span>SGST{order.sgstRate != null ? ` @ ${order.sgstRate}%` : ''}</span>
-              <span>₹{order.sgst?.toLocaleString('en-IN')}</span>
-            </div>
-          )}
-          {order.igst > 0 && (
-            <div className="flex justify-between text-slate-500 text-xs font-medium">
-              <span>IGST{order.igstRate != null ? ` @ ${order.igstRate}%` : ''}</span>
-              <span>₹{order.igst?.toLocaleString('en-IN')}</span>
-            </div>
-          )}
-
           {order.platformFee > 0 && (
             <div className="flex justify-between text-slate-600 font-medium">
               <span>{order.platformFeeLabel || 'Platform fee'}</span>
               <span className="font-semibold text-slate-800">₹{order.platformFee?.toLocaleString('en-IN')}</span>
+            </div>
+          )}
+
+          {taxSplit.added > 0 && (
+            <div className="flex justify-between text-slate-600 font-medium">
+              <span>{taxSplit.included > 0 ? 'GST added' : (order.gstLabel || 'Tax (GST)')}</span>
+              <span className="font-semibold text-slate-800">₹{taxSplit.added.toLocaleString('en-IN')}</span>
             </div>
           )}
 
@@ -990,6 +989,47 @@ export default function OrderDetailsPage() {
             <span className="text-xl font-black text-slate-900 bg-amber-400/30 px-3 py-0.5 rounded-md border border-amber-300">
               ₹{order.total?.toLocaleString('en-IN')}
             </span>
+          </div>
+
+          {/* GST detail (already inside the lines above). */}
+          <div className="pt-2 space-y-1 text-xs text-slate-500">
+            <div className="flex justify-between font-semibold">
+              <span>
+                {taxSplit.included > 0 && taxSplit.added === 0 ? 'GST included in prices' : 'GST total'}
+                {order.chargesTax > 0 ? ` (₹${order.chargesTax} on delivery & fees)` : ''}
+              </span>
+              <span>₹{(order.tax || 0).toLocaleString('en-IN')}</span>
+            </div>
+            {order.cgst > 0 && (
+              <div className="flex justify-between">
+                <span>CGST{order.cgstRate != null ? ` @ ${order.cgstRate}%` : ''}</span>
+                <span>₹{order.cgst?.toLocaleString('en-IN')}</span>
+              </div>
+            )}
+            {order.sgst > 0 && (
+              <div className="flex justify-between">
+                <span>SGST{order.sgstRate != null ? ` @ ${order.sgstRate}%` : ''}</span>
+                <span>₹{order.sgst?.toLocaleString('en-IN')}</span>
+              </div>
+            )}
+            {order.igst > 0 && (
+              <div className="flex justify-between">
+                <span>IGST{order.igstRate != null ? ` @ ${order.igstRate}%` : ''}</span>
+                <span>₹{order.igst?.toLocaleString('en-IN')}</span>
+              </div>
+            )}
+            {order.goodsValueExGst > 0 && (
+              <div className="flex justify-between">
+                <span>Taxable value of goods</span>
+                <span>₹{order.goodsValueExGst.toLocaleString('en-IN')}</span>
+              </div>
+            )}
+            {order.refundedAmount > 0 && (
+              <div className="flex justify-between text-rose-600 font-semibold">
+                <span>Refunded so far</span>
+                <span>-₹{order.refundedAmount.toLocaleString('en-IN')}</span>
+              </div>
+            )}
           </div>
         </div>
       </div>

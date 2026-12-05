@@ -33,7 +33,7 @@ import { getMediaUrl, getFallbackForName } from '../../../utils/mediaUrl';
 import api from '../../../lib/axios';
 import { isCreatorPromoCode, setCreatorPromoActive } from '../../creators/creatorPromo';
 import { publicCoupons } from '../../coupons/publicCoupons';
-import { sellingPriceInclTax } from '../../../utils/gst';
+import { sellingPriceInclTax, chargesTaxAdded } from '../../../utils/gst';
 
 export default function ZeptoCartDrawer() {
   const dispatch = useDispatch();
@@ -540,6 +540,13 @@ export default function ZeptoCartDrawer() {
                       <div className="flex justify-between text-neutral-600 font-medium">
                         <span>{summary.platformFeeLabel || 'Platform fee'}</span>
                         <span>₹{summary.platformFee}</span>
+                      </div>
+                    )}
+
+                    {chargesTaxAdded(summary) > 0 && (
+                      <div className="flex justify-between text-neutral-600 font-medium">
+                        <span>GST on delivery &amp; fees</span>
+                        <span>₹{chargesTaxAdded(summary)}</span>
                       </div>
                     )}
                   </div>

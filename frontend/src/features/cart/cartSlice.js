@@ -21,11 +21,18 @@ export const getAvailableStock = (product, variant = {}) => {
 
 const recalcLocalSummary = (state) => {
   const subtotal = state.items.reduce((s, i) => s + (i.price || 0) * (i.quantity || 1), 0);
-  const mrpTotal = state.items.reduce((s, i) => s + (i.product?.mrp || i.price || 0) * (i.quantity || 1), 0);
-  const isFree = subtotal >= 500;
-  const deliveryCharge = state.items.length === 0 || isFree ? 0 : 49;
+  const mrpTotal = state.items.reduce(
+    (s, i) => s + Math.max(Number(i.product?.mrp) || 0, Number(i.price) || 0) * (i.quantity || 1),
+    0
+  );
   const settings = state.feeSettings || {};
-  const net = Math.max(0, subtotal - Number(state.summary?.couponDiscount || 0));
+  const couponDiscount = Math.min(subtotal, Number(state.summary?.couponDiscount || 0));
+  const net = Math.max(0, subtotal - couponDiscount);
+  // Same delivery rules as the server: admin settings, judged after the coupon.
+  const threshold = Number(settings.freeDeliveryThreshold ?? state.summary?.freeDeliveryThreshold ?? 500);
+  const feeActive = settings.isDeliveryFeeActive !== false;
+  const isFree = !feeActive || (settings.isFreeDeliveryEnabled !== false && net >= threshold);
+  const deliveryCharge = state.items.length === 0 || isFree ? 0 : Number(settings.deliveryCharge ?? 49);
   let platformFee = 0;
   if (state.items.length > 0 && settings.platformFeeEnabled) {
     const value = Math.max(0, Number(settings.platformFeeValue) || 0);
@@ -45,17 +52,20 @@ const recalcLocalSummary = (state) => {
     platformFee,
     settings,
   });
-  const total = subtotal + deliveryCharge + gst.taxAdded + platformFee;
+  const total = Math.max(0, Math.round(net + deliveryCharge + gst.taxAdded + platformFee));
   state.itemCount = state.items.reduce((s, i) => s + (i.quantity || 1), 0);
   state.summary = {
     ...state.summary,
     mrpTotal,
     subtotal,
     deliveryCharge,
-    freeDeliveryThreshold: 500,
+    freeDeliveryThreshold: threshold,
     isFreeDelivery: isFree,
     tax: gst.tax,
     taxAdded: gst.taxAdded,
+    goodsTax: gst.goodsTax,
+    chargesTax: gst.chargesTax,
+    chargesInclusive: gst.chargesInclusive,
     cgst: gst.cgst,
     sgst: gst.sgst,
     igst: gst.igst,

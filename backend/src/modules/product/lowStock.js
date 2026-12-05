@@ -1,4 +1,3 @@
-const Product = require('./product.model');
 const settingService = require('../setting/setting.service');
 const { notifyAdmins } = require('../notification/adminNotifier');
 const { lowStockTemplate } = require('../../utils/emailTemplates');
@@ -81,42 +80,6 @@ async function reportStockChange(before, after) {
   }
 }
 
-/**
- * Decrement product (and matching size) stock, then alert if the sale crossed the threshold.
- */
-async function decrementAndNotify({ productId, quantity, variantSize }) {
-  const qty = Number(quantity);
-  if (!productId || !Number.isFinite(qty) || qty <= 0) return;
-
-  const before = await Product.findById(productId).select('name stock variants').lean();
-  if (!before) return;
-
-  const updated = await Product.findByIdAndUpdate(
-    productId,
-    { $inc: { stock: -qty } },
-    { new: true }
-  ).select('name stock variants').lean();
-  if (!updated) return;
-
-  let after = updated;
-  if (variantSize) {
-    const sizeKey = String(variantSize).trim().toUpperCase();
-    const variant = (before.variants || []).find(
-      (item) => String(item.size || '').trim().toUpperCase() === sizeKey
-    );
-    if (variant?.size) {
-      await Product.updateOne(
-        { _id: productId, 'variants.size': variant.size },
-        { $inc: { 'variants.$.stock': -qty } }
-      );
-      after = await Product.findById(productId).select('name stock variants').lean();
-    }
-  }
-
-  await reportStockChange(before, after || updated);
-}
-
 module.exports = {
   reportStockChange,
-  decrementAndNotify,
 };

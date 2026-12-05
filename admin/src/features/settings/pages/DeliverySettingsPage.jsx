@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import api from '../../../lib/axios';
 import Loader from '../../../components/Loader';
+import { calculateGst } from '../../../utils/gst';
 
 const GST_STATES = [
   'Andhra Pradesh', 'Arunachal Pradesh', 'Assam', 'Bihar', 'Chhattisgarh', 'Goa', 'Gujarat',
@@ -125,6 +126,13 @@ export default function DeliverySettingsPage() {
     gstIgstAbove: 18,
     gstOnDelivery: true,
     gstOnPlatformFee: true,
+    gstSlabBasis: 'net',
+    gstChargesInclusive: true,
+    gstDeliveryRateMode: 'goods',
+    gstDeliveryRate: 18,
+    gstPlatformFeeRateMode: 'goods',
+    gstPlatformFeeRate: 18,
+    creatorCommissionBase: 'excl_gst',
   });
 
   const [previewSubtotal, setPreviewSubtotal] = useState(399);
@@ -210,6 +218,13 @@ export default function DeliverySettingsPage() {
           gstIgstAbove: data.gstIgstAbove ?? (data.gstRateAbove ?? 18),
           gstOnDelivery: data.gstOnDelivery !== false,
           gstOnPlatformFee: data.gstOnPlatformFee !== false,
+          gstSlabBasis: data.gstSlabBasis === 'listed' ? 'listed' : 'net',
+          gstChargesInclusive: data.gstChargesInclusive !== false,
+          gstDeliveryRateMode: data.gstDeliveryRateMode === 'fixed' ? 'fixed' : 'goods',
+          gstDeliveryRate: data.gstDeliveryRate ?? 18,
+          gstPlatformFeeRateMode: data.gstPlatformFeeRateMode === 'fixed' ? 'fixed' : 'goods',
+          gstPlatformFeeRate: data.gstPlatformFeeRate ?? 18,
+          creatorCommissionBase: data.creatorCommissionBase === 'incl_gst' ? 'incl_gst' : 'excl_gst',
         });
       }
     } catch (err) {
@@ -380,6 +395,13 @@ export default function DeliverySettingsPage() {
         gstRateAbove: (Number(formData.gstCgstAbove) || 0) + (Number(formData.gstSgstAbove) || 0),
         gstOnDelivery: Boolean(formData.gstOnDelivery),
         gstOnPlatformFee: Boolean(formData.gstOnPlatformFee),
+        gstSlabBasis: formData.gstSlabBasis === 'listed' ? 'listed' : 'net',
+        gstChargesInclusive: Boolean(formData.gstChargesInclusive),
+        gstDeliveryRateMode: formData.gstDeliveryRateMode === 'fixed' ? 'fixed' : 'goods',
+        gstDeliveryRate: Math.min(100, Math.max(0, Number(formData.gstDeliveryRate) || 0)),
+        gstPlatformFeeRateMode: formData.gstPlatformFeeRateMode === 'fixed' ? 'fixed' : 'goods',
+        gstPlatformFeeRate: Math.min(100, Math.max(0, Number(formData.gstPlatformFeeRate) || 0)),
+        creatorCommissionBase: formData.creatorCommissionBase === 'incl_gst' ? 'incl_gst' : 'excl_gst',
       };
 
       const res = await api.put('/settings/delivery', payload);
@@ -406,6 +428,15 @@ export default function DeliverySettingsPage() {
       ? Math.round((previewNet * Math.min(100, Number(formData.platformFeeValue) || 0)) / 100)
       : Math.round(Number(formData.platformFeeValue) || 0))
     : 0;
+  // Same GST rules as checkout, for one item at the simulated price, to a customer in the store state.
+  const previewGst = calculateGst({
+    lines: previewNet > 0 ? [{ price: previewNet, quantity: 1 }] : [],
+    deliveryCharge: calculatedFeeInPreview,
+    platformFee: previewPlatformFee,
+    customerState: formData.gstStoreState,
+    settings: formData,
+  });
+  const previewTotal = Math.round(previewNet + calculatedFeeInPreview + previewPlatformFee + previewGst.taxAdded);
 
   if (loading) {
     return (
@@ -734,7 +765,7 @@ export default function DeliverySettingsPage() {
                         <option key={state} value={state}>{state}</option>
                       ))}
                     </select>
-                    <p className="text-[10.5px] text-slate-500 mt-1">Same state as the customer means CGST + SGST. Any other state means IGST.</p>
+                    <p className="text-[10.5px] text-slate-500 mt-1">Same state as the customer means CGST + SGST. Any other state means IGST. Pick the state your GSTIN is registered in (the default is Delhi).</p>
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">Prices</label>
@@ -758,6 +789,18 @@ export default function DeliverySettingsPage() {
                       disabled={!formData.gstEnabled}
                       className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:border-indigo-600 focus:outline-hidden disabled:bg-slate-100"
                     />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Slab is judged on</label>
+                    <select
+                      value={formData.gstSlabBasis}
+                      onChange={(e) => handleChange('gstSlabBasis', e.target.value)}
+                      disabled={!formData.gstEnabled}
+                      className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:border-indigo-600 focus:outline-hidden disabled:bg-slate-100"
+                    >
+                      <option value="net">Value per piece after discount, without GST (GST rule)</option>
+                      <option value="listed">Listed price per piece</option>
+                    </select>
                   </div>
                   <div className="sm:col-span-2 space-y-3">
                     <div>
@@ -821,8 +864,34 @@ export default function DeliverySettingsPage() {
                     disabled={!formData.gstEnabled}
                     className="mt-0.5"
                   />
-                  <span>GST on delivery charges. Off means shipping is not taxed. On means it is taxed at the same rate as the taxable goods.</span>
+                  <span>GST on delivery charges. Off means shipping is not taxed.</span>
                 </label>
+                {formData.gstOnDelivery && (
+                  <div className="ml-6 grid grid-cols-2 gap-3">
+                    <select
+                      value={formData.gstDeliveryRateMode}
+                      onChange={(e) => handleChange('gstDeliveryRateMode', e.target.value)}
+                      disabled={!formData.gstEnabled}
+                      className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:border-indigo-600 focus:outline-hidden disabled:bg-slate-100"
+                    >
+                      <option value="goods">At the goods' GST rate</option>
+                      <option value="fixed">At a fixed rate</option>
+                    </select>
+                    {formData.gstDeliveryRateMode === 'fixed' && (
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        step="0.1"
+                        value={formData.gstDeliveryRate}
+                        onChange={(e) => handleChange('gstDeliveryRate', e.target.value)}
+                        disabled={!formData.gstEnabled}
+                        placeholder="GST %"
+                        className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:border-indigo-600 focus:outline-hidden disabled:bg-slate-100"
+                      />
+                    )}
+                  </div>
+                )}
                 <label className="flex items-start gap-2 text-xs text-slate-700">
                   <input
                     type="checkbox"
@@ -833,6 +902,56 @@ export default function DeliverySettingsPage() {
                   />
                   <span>GST on the platform fee. Off means that fee is not taxed.</span>
                 </label>
+                {formData.gstOnPlatformFee && (
+                  <div className="ml-6 grid grid-cols-2 gap-3">
+                    <select
+                      value={formData.gstPlatformFeeRateMode}
+                      onChange={(e) => handleChange('gstPlatformFeeRateMode', e.target.value)}
+                      disabled={!formData.gstEnabled}
+                      className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:border-indigo-600 focus:outline-hidden disabled:bg-slate-100"
+                    >
+                      <option value="goods">At the goods' GST rate</option>
+                      <option value="fixed">At a fixed rate (e.g. 18% for a service fee)</option>
+                    </select>
+                    {formData.gstPlatformFeeRateMode === 'fixed' && (
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        step="0.1"
+                        value={formData.gstPlatformFeeRate}
+                        onChange={(e) => handleChange('gstPlatformFeeRate', e.target.value)}
+                        disabled={!formData.gstEnabled}
+                        placeholder="GST %"
+                        className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:border-indigo-600 focus:outline-hidden disabled:bg-slate-100"
+                      />
+                    )}
+                  </div>
+                )}
+                {formData.gstPriceMode === 'inclusive' && (
+                  <label className="flex items-start gap-2 text-xs text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={formData.gstChargesInclusive}
+                      onChange={(e) => handleChange('gstChargesInclusive', e.target.checked)}
+                      disabled={!formData.gstEnabled}
+                      className="mt-0.5"
+                    />
+                    <span>Delivery and platform fee amounts already include GST, like product prices. Off means GST is added on top of them.</span>
+                  </label>
+                )}
+                <div className="pt-3 border-t border-slate-100">
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Creator commission is paid on</label>
+                  <select
+                    value={formData.creatorCommissionBase}
+                    onChange={(e) => handleChange('creatorCommissionBase', e.target.value)}
+                    className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:border-indigo-600 focus:outline-hidden disabled:bg-slate-100"
+                  >
+                    <option value="excl_gst">Goods value after coupon, without GST</option>
+                    <option value="incl_gst">Goods value after coupon, including GST</option>
+                  </select>
+                  <p className="text-[10.5px] text-slate-500 mt-1">Delivery and platform fees never earn commission. Applies to new orders.</p>
+                </div>
               </div>
             </form>
           </div>
@@ -880,9 +999,15 @@ export default function DeliverySettingsPage() {
                   <span>{formData.platformFeeLabel || 'Platform fee'}:</span>
                   <span className="font-bold text-slate-800">₹{previewPlatformFee}</span>
                 </div>
+                {previewGst.tax > 0 && (
+                  <div className="flex justify-between text-slate-600">
+                    <span>{previewGst.taxAdded > 0 ? 'GST added:' : 'GST (included):'}</span>
+                    <span className="font-bold text-slate-800">₹{previewGst.taxAdded > 0 ? previewGst.taxAdded : previewGst.tax}</span>
+                  </div>
+                )}
                 <div className="pt-2 border-t border-slate-100 flex justify-between font-bold text-slate-900">
                   <span>Total Payable:</span>
-                  <span className="text-indigo-600 font-extrabold">₹{previewSubtotal + calculatedFeeInPreview + previewPlatformFee}</span>
+                  <span className="text-indigo-600 font-extrabold">₹{previewTotal}</span>
                 </div>
               </div>
             </div>

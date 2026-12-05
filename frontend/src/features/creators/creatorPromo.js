@@ -56,3 +56,38 @@ export function promoLabel(promo) {
   if (type === 'fixed') return `₹${value.toLocaleString('en-IN')} OFF`;
   return `${value}% OFF`;
 }
+
+// Referral link attribution: last click wins, kept for 30 days, cleared after an order.
+export const CREATOR_REF_KEY = 'ay_creator_ref';
+export const CREATOR_REF_TIME_KEY = 'ay_creator_ref_time';
+export const CREATOR_REF_DAYS = 30;
+
+export function saveCreatorRef(code) {
+  try {
+    localStorage.setItem(CREATOR_REF_KEY, code);
+    localStorage.setItem(CREATOR_REF_TIME_KEY, Date.now().toString());
+  } catch (_) {}
+}
+
+export function clearCreatorRef() {
+  try {
+    localStorage.removeItem(CREATOR_REF_KEY);
+    localStorage.removeItem(CREATOR_REF_TIME_KEY);
+  } catch (_) {}
+}
+
+export function readCreatorRef() {
+  try {
+    const code = localStorage.getItem(CREATOR_REF_KEY);
+    if (!code) return undefined;
+    const savedAt = Number(localStorage.getItem(CREATOR_REF_TIME_KEY));
+    const maxAge = CREATOR_REF_DAYS * 24 * 60 * 60 * 1000;
+    if (!savedAt || Date.now() - savedAt > maxAge) {
+      clearCreatorRef();
+      return undefined;
+    }
+    return code;
+  } catch (_) {
+    return undefined;
+  }
+}

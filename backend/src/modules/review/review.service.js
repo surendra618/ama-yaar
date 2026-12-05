@@ -19,6 +19,28 @@ async function updateProductRating(productId) {
   });
 }
 
+// Bring every product's stored rating in line with its approved reviews
+// (listings and the rating sort read the stored value; the product page computes it live).
+async function syncAllProductRatings() {
+  const stats = await Review.aggregate([
+    { $match: { isApproved: true } },
+    { $group: { _id: '$product', avg: { $avg: '$rating' }, count: { $sum: 1 } } },
+  ]);
+  const byProduct = new Map(stats.map((row) => [String(row._id), row]));
+  const products = await Product.find({}).select('_id rating numReviews').lean();
+  const ops = [];
+  for (const product of products) {
+    const row = byProduct.get(String(product._id));
+    const rating = row ? Number(row.avg.toFixed(1)) : 0;
+    const numReviews = row ? row.count : 0;
+    if (product.rating !== rating || product.numReviews !== numReviews) {
+      ops.push({ updateOne: { filter: { _id: product._id }, update: { $set: { rating, numReviews } } } });
+    }
+  }
+  if (ops.length) await Product.bulkWrite(ops);
+  return ops.length;
+}
+
 async function list(query = {}) {
   const { product, user, page = 1, limit = 20 } = query;
   const filter = { isApproved: true };
@@ -222,4 +244,5 @@ module.exports = {
   listAdmin,
   toggleApproval,
   updateProductRating,
+  syncAllProductRatings,
 };

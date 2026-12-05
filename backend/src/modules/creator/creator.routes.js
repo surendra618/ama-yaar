@@ -2,15 +2,26 @@ const express = require('express');
 const controller = require('./creator.controller');
 const authenticate = require('../../middlewares/auth.middleware');
 const role = require('../../middlewares/role.middleware');
+const rateLimit = require('express-rate-limit');
+const { authLimiter } = require('../../middlewares/rateLimiter.middleware');
+
+// Referral link opens: generous, but stops scripted click flooding.
+const trackLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
 
 const router = express.Router();
 
 // Public click tracking & pre-check
-router.post('/track', controller.track);
-router.post('/check', controller.checkAvailability);
+router.post('/track', trackLimiter, controller.track);
+router.post('/check', authLimiter, controller.checkAvailability);
 
 // Creator Routes
-router.post('/apply', authenticate.optionalAuth, controller.apply);
+// Applicants are signed in first (the apply page verifies their email by code).
+router.post('/apply', authenticate, controller.apply);
 router.get('/profile', authenticate, controller.getProfile);
 router.get('/dashboard', authenticate, controller.getDashboard);
 router.put('/bank-details', authenticate, controller.updateBank);

@@ -1,4 +1,5 @@
 const axios = require('axios');
+const crypto = require('crypto');
 const mongoose = require('mongoose');
 const Order = require('../order/order.model');
 const User = require('../user/user.model');
@@ -401,6 +402,13 @@ async function checkServiceability({ deliveryPincode, pickupPincode, cod = 1, we
 async function createShiprocketOrder(orderId, options = {}) {
   const order = await Order.findById(orderId).populate('user').populate('items.product');
   if (!order) throw new ApiError(404, 'Order not found');
+
+  if (['cancelled', 'returned', 'refunded'].includes(order.status)) {
+    throw new ApiError(400, `This order is ${order.status} and cannot be shipped.`);
+  }
+  if (order.paymentInfo?.provider !== 'cod' && !['paid'].includes(order.paymentInfo?.status)) {
+    throw new ApiError(400, 'This order has not been paid yet, so it cannot be shipped.');
+  }
 
   if (order.shiprocket?.orderId && !options.forceRecreate) {
     return {
@@ -847,35 +855,14 @@ async function trackShipment(orderId) {
         })),
       };
 
-      // Sync status back to local order if status progressed
-      const normalizedStatus = String(trackingData.currentStatus).toUpperCase();
-      if (normalizedStatus.includes('DELIVERED') && order.status !== 'delivered') {
-        order.status = 'delivered';
-        order.statusHistory.push({
-          status: 'delivered',
-          note: `Delivered via ${trackingData.courierName} (AWB: ${trackingData.awbCode})`,
-          at: new Date(),
-        });
-      } else if (
-        (normalizedStatus.includes('OUT FOR DELIVERY') || normalizedStatus.includes('OFD')) &&
-        order.status !== 'out_for_delivery'
-      ) {
-        order.status = 'out_for_delivery';
-        order.statusHistory.push({
-          status: 'out_for_delivery',
-          note: `Shipment is out for delivery`,
-          at: new Date(),
-        });
-      } else if (
-        (normalizedStatus.includes('IN TRANSIT') || normalizedStatus.includes('SHIPPED')) &&
-        ['placed', 'pending', 'confirmed', 'processing', 'packed'].includes(order.status)
-      ) {
-        order.status = 'shipped';
-        order.statusHistory.push({
-          status: 'shipped',
-          note: `In transit via ${trackingData.courierName}`,
-          at: new Date(),
-        });
+      // Sync status back to the order through the shared status change (stock, commission, notices).
+      const syncedStatus = mapShiprocketStatus(trackingData.currentStatus);
+      if (syncedStatus && syncedStatus !== order.status) {
+        const { changeOrderStatus } = require('../order/orderStatus');
+        await changeOrderStatus(order, syncedStatus, {
+          note: `${trackingData.currentStatus} via ${trackingData.courierName || 'courier'} (AWB: ${trackingData.awbCode})`,
+          source: 'shiprocket',
+        }).catch((err) => console.warn('Shiprocket status sync:', err.message));
       }
 
       order.shiprocket.status = trackingData.currentStatus;
@@ -1047,7 +1034,28 @@ async function cancelShiprocketOrder(orderId) {
 /**
  * Handle incoming Shiprocket webhook events
  */
-async function handleWebhook(payload) {
+// Read a Shiprocket / courier status text as an order status (or null when it says nothing new).
+function mapShiprocketStatus(text) {
+  return require('../order/orderStatus').mapShiprocketStatus(text);
+}
+
+function tokenMatches(expected, given) {
+  const a = Buffer.from(String(expected || ''));
+  const b = Buffer.from(String(given || ''));
+  return a.length > 0 && a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+async function handleWebhook(payload, token) {
+  // Shiprocket sends the token set in its webhook settings as the x-api-key header.
+  const config = await getShiprocketConfig();
+  if (!config.webhookSecret) {
+    console.warn('[shiprocket] Webhook received but no webhook token is set in settings; ignored.');
+    return { received: true, ignored: 'Webhook token not configured' };
+  }
+  if (!tokenMatches(config.webhookSecret, token)) {
+    throw new ApiError(401, 'Invalid webhook token');
+  }
+
   if (!payload) return { received: true };
 
   const awb = payload.awb || payload.awb_code;
@@ -1057,12 +1065,16 @@ async function handleWebhook(payload) {
   let order = null;
   if (awb) {
     order = await Order.findOne({
-      $or: [{ 'shiprocket.awbCode': awb }, { trackingNumber: awb }],
+      $or: [{ 'shiprocket.awbCode': String(awb) }, { trackingNumber: String(awb) }],
     });
   }
   if (!order && orderId) {
+    const numericId = Number(orderId);
     order = await Order.findOne({
-      $or: [{ 'shiprocket.orderId': orderId }, { orderNumber: orderId }],
+      $or: [
+        ...(Number.isFinite(numericId) ? [{ 'shiprocket.orderId': numericId }] : []),
+        { orderNumber: String(orderId) },
+      ],
     });
   }
 
@@ -1073,45 +1085,18 @@ async function handleWebhook(payload) {
   order.shiprocket = order.shiprocket || {};
   order.shiprocket.status = currentStatus || order.shiprocket.status;
   order.shiprocket.lastSyncedAt = new Date();
-
-  // Status mapping
-  let newStatus = null;
-  if (currentStatus.includes('DELIVERED')) {
-    newStatus = 'delivered';
-    if (order.paymentInfo?.provider === 'cod') {
-      order.paymentInfo.status = 'paid';
-    }
-  } else if (currentStatus.includes('OUT FOR DELIVERY') || currentStatus.includes('OFD')) {
-    newStatus = 'out_for_delivery';
-  } else if (
-    currentStatus.includes('IN TRANSIT') ||
-    currentStatus.includes('SHIPPED') ||
-    currentStatus.includes('PICKED UP')
-  ) {
-    newStatus = 'shipped';
-  } else if (currentStatus.includes('CANCELLED') || currentStatus.includes('CANCELED')) {
-    newStatus = 'cancelled';
-  } else if (currentStatus.includes('RTO')) {
-    newStatus = 'returned';
-  }
-
-  if (newStatus && newStatus !== order.status) {
-    order.status = newStatus;
-    order.statusHistory.push({
-      status: newStatus,
-      note: `Webhook update from Shiprocket: ${currentStatus}`,
-      at: new Date(),
-    });
-
-    await Notification.create({
-      user: order.user,
-      type: 'order',
-      title: `Order Update: ${newStatus.replace(/_/g, ' ').toUpperCase()}`,
-      message: `Your order #${order.orderNumber} is now ${newStatus.replace(/_/g, ' ')}. Status: ${currentStatus}.`,
-    }).catch(() => {});
-  }
-
   await order.save();
+
+  const newStatus = mapShiprocketStatus(currentStatus);
+  if (newStatus && newStatus !== order.status) {
+    const { changeOrderStatus } = require('../order/orderStatus');
+    const result = await changeOrderStatus(order, newStatus, {
+      note: `Shiprocket update: ${currentStatus}`,
+      source: 'shiprocket',
+    });
+    if (result.ignored) return { received: true, orderNumber: order.orderNumber, status: order.status, ignored: result.ignored };
+  }
+
   return { success: true, orderNumber: order.orderNumber, status: order.status };
 }
 
@@ -1140,7 +1125,6 @@ async function manualShip(orderId, options = {}) {
   const courierName = options.courierName?.trim() || 'Custom / Local Courier';
   const trackingNumber = options.trackingNumber?.trim() || order.trackingNumber || '';
 
-  order.status = 'shipped';
   if (trackingNumber) {
     order.trackingNumber = trackingNumber;
   }
@@ -1154,13 +1138,14 @@ async function manualShip(orderId, options = {}) {
     lastSyncedAt: new Date(),
   };
 
-  order.statusHistory.push({
-    status: 'shipped',
-    note: `Order marked as shipped manually via ${courierName}${trackingNumber ? ` (Tracking/AWB: ${trackingNumber})` : ''}`,
-    at: new Date(),
-  });
-
   await order.save();
+
+  const { changeOrderStatus } = require('../order/orderStatus');
+  await changeOrderStatus(order, 'shipped', {
+    note: `Order marked as shipped manually via ${courierName}${trackingNumber ? ` (Tracking/AWB: ${trackingNumber})` : ''}`,
+    trackingNumber,
+    source: 'shiprocket',
+  });
   return { success: true, message: 'Order marked as shipped manually', order };
 }
 
