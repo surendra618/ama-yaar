@@ -63,6 +63,7 @@ const NAV_GROUPS = [
       { to: '/products', label: 'Products', icon: Package },
       { to: '/categories', label: 'Categories', icon: FolderTree },
       { to: '/orders', label: 'Orders', icon: ShoppingBag },
+      { to: '/shiprocket', label: 'Shiprocket Logistics', icon: Truck, keywords: 'shiprocket courier awb label manifest pickup tracking ndr shipping' },
       { to: '/reviews', label: 'Product Reviews', icon: Star, keywords: 'reviews ratings customer feedback comments product reviews' },
     ],
   },

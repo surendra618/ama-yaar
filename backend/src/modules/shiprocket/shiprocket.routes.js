@@ -20,6 +20,11 @@ router.use(authenticate, role('admin'));
 
 router.post('/test-connection', controller.testConnection);
 router.get('/pickup-locations', controller.getPickupLocations);
+router.post('/pickup-locations', controller.addPickupLocation);
+router.get('/orders', controller.listOrders);
+router.post('/bulk-action', controller.bulkAction);
+router.get('/ndr', controller.listNdr);
+router.post('/ndr/:awbCode', controller.actionNdr);
 
 // Order fulfillment operations
 router.post('/orders/:orderId/create', controller.createOrder);

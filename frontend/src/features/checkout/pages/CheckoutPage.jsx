@@ -6,6 +6,7 @@ import {
   MapPin,
   CreditCard,
   Plus,
+  Minus,
   ShieldCheck,
   Truck,
   ArrowRight,
@@ -34,7 +35,7 @@ import {
   deleteAddress,
   setDefaultAddress,
 } from '../../account/accountSlice';
-import { fetchCart, resetCart, clearCart, closeDrawer, applyCoupon, removeCoupon } from '../../cart/cartSlice';
+import { fetchCart, resetCart, clearCart, closeDrawer, applyCoupon, removeCoupon, updateCartItem, removeCartItem, getAvailableStock } from '../../cart/cartSlice';
 import { isCreatorPromoCode, setCreatorPromoActive } from '../../creators/creatorPromo';
 import { calculateGst, sellingPriceInclTax, chargesTaxAdded } from '../../../utils/gst';
 import { createOrder } from '../../orders/ordersSlice';
@@ -65,6 +66,7 @@ export default function CheckoutPage() {
   const [couponCodeInput, setCouponCodeInput] = useState('');
   const [activeCoupons, setActiveCoupons] = useState([]);
   const [receiptOpen, setReceiptOpen] = useState(false);
+  const [stockNotice, setStockNotice] = useState('');
   const selectedAddr = addresses.find((a) => a._id === selectedAddressId) || addresses[0];
   const gstPreview = items.length > 0 && summary.gstSettings
     ? calculateGst({
@@ -84,6 +86,26 @@ export default function CheckoutPage() {
   const payable = gstPreview
     ? Math.max(0, Math.round((Number(summary.total) || 0) - (Number(summary.taxAdded ?? summary.tax) || 0) + (Number(gstPreview.taxAdded) || 0)))
     : (Number(summary.total) || 0);
+  const summaryCount = items.reduce((count, item) => count + (item.quantity || 1), 0);
+
+  const changeItemQty = (item, delta) => {
+    setStockNotice('');
+    const nextQty = (item.quantity || 1) + delta;
+    if (nextQty <= 0) {
+      dispatch(removeCartItem(item._id));
+      return;
+    }
+    const maxStock = item.maxStock ?? getAvailableStock(item.product, item.variant);
+    if (delta > 0 && nextQty > maxStock) {
+      setStockNotice(`Only ${maxStock} in stock${item.variant?.size ? ` for size ${item.variant.size}` : ''}.`);
+      return;
+    }
+    dispatch(updateCartItem({ itemId: item._id, quantity: nextQty }))
+      .unwrap()
+      .catch((err) => {
+        setStockNotice(typeof err === 'string' ? err : 'Unable to update quantity');
+      });
+  };
 
   useEffect(() => {
     if (step === 3 && currentOrder?._id) setReceiptOpen(true);
@@ -1013,31 +1035,79 @@ export default function CheckoutPage() {
           {/* Right Column: Order Summary Preview */}
           <div className="lg:col-span-4 rounded-xl border border-neutral-200/60 bg-white p-5 shadow-sm sticky top-24">
             <h3 className="text-xs font-black text-black uppercase tracking-wider mb-4 pb-3 border-b border-neutral-100">
-              Order Summary ({items.length} items)
+              Order Summary ({summaryCount} {summaryCount === 1 ? 'item' : 'items'})
             </h3>
 
-            <div className="max-h-56 overflow-y-auto divide-y divide-neutral-100 pr-1 mb-4">
-              {items.map((i) => (
-                <div key={i._id} className="py-3 flex items-center justify-between gap-3 text-xs">
-                  <div className="flex items-center gap-3 truncate">
-                    <img
-                      src={getMediaUrl(i.product?.images?.[0] || i.product?.image, i.product?.name)}
-                      alt=""
-                      onError={(e) => {
-                        e.currentTarget.onerror = null;
-                        e.currentTarget.src = getFallbackForName(i.product?.name);
-                      }}
-                      className="h-11 w-11 shrink-0 rounded-lg object-cover bg-neutral-100 border border-neutral-200/60"
-                    />
-                    <div className="truncate">
-                      <p className="font-extrabold text-black uppercase tracking-wide truncate text-[11px]">{i.product?.name}</p>
-                      <p className="text-[10px] text-neutral-500 font-medium mt-0.5">Qty: {i.quantity}</p>
+            <div className="max-h-72 overflow-y-auto divide-y divide-neutral-100 pr-1 mb-4">
+              {items.map((i) => {
+                const product = i.product || {};
+                const productUrl = product.slug || product._id ? `/products/${product.slug || product._id}` : null;
+                const maxStock = i.maxStock ?? getAvailableStock(product, i.variant);
+                const atMax = (i.quantity || 1) >= maxStock;
+                const image = (
+                  <img
+                    src={getMediaUrl(product.images?.[0] || product.image, product.name)}
+                    alt=""
+                    onError={(e) => {
+                      e.currentTarget.onerror = null;
+                      e.currentTarget.src = getFallbackForName(product.name);
+                    }}
+                    className="h-11 w-11 shrink-0 rounded-lg object-cover bg-neutral-100 border border-neutral-200/60"
+                  />
+                );
+                return (
+                  <div key={i._id} className="py-3 flex items-center justify-between gap-3 text-xs">
+                    <div className="flex items-center gap-3 min-w-0">
+                      {productUrl ? (
+                        <Link to={productUrl} className="shrink-0" aria-label={`View ${product.name || 'product'}`}>
+                          {image}
+                        </Link>
+                      ) : image}
+                      <div className="min-w-0">
+                        {productUrl ? (
+                          <Link
+                            to={productUrl}
+                            className="block font-extrabold text-black uppercase tracking-wide truncate text-[11px] hover:underline"
+                          >
+                            {product.name}
+                          </Link>
+                        ) : (
+                          <p className="font-extrabold text-black uppercase tracking-wide truncate text-[11px]">{product.name}</p>
+                        )}
+                        <div className="mt-1.5 inline-flex items-center overflow-hidden rounded-md border border-neutral-300 bg-white">
+                          <button
+                            type="button"
+                            onClick={() => changeItemQty(i, -1)}
+                            disabled={actionLoading}
+                            aria-label="Decrease quantity"
+                            className="flex h-6 w-6 items-center justify-center text-neutral-700 hover:bg-neutral-100 disabled:opacity-40 cursor-pointer"
+                          >
+                            <Minus className="h-3 w-3" />
+                          </button>
+                          <span className="flex h-6 min-w-6 items-center justify-center px-1 text-[11px] font-black text-black">
+                            {i.quantity || 1}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => changeItemQty(i, 1)}
+                            disabled={actionLoading || atMax}
+                            aria-label="Increase quantity"
+                            title={atMax ? `Only ${maxStock} in stock` : 'Increase quantity'}
+                            className="flex h-6 w-6 items-center justify-center text-neutral-700 hover:bg-neutral-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                          >
+                            <Plus className="h-3 w-3" />
+                          </button>
+                        </div>
+                      </div>
                     </div>
+                    <span className="font-black text-black shrink-0 text-xs">₹{((i.price || 0) * (i.quantity || 1)).toLocaleString('en-IN')}</span>
                   </div>
-                  <span className="font-black text-black shrink-0 text-xs">₹{(i.price * i.quantity).toLocaleString('en-IN')}</span>
-                </div>
-              ))}
+                );
+              })}
             </div>
+            {stockNotice && (
+              <p className="mb-3 text-[11px] font-bold text-amber-700">{stockNotice}</p>
+            )}
 
             {/* Coupons & Promo Widget */}
             <div className="my-4 rounded-xl border border-neutral-200/80 bg-neutral-50/60 p-3.5 space-y-2.5">

@@ -292,8 +292,8 @@ async function checkServiceability({ deliveryPincode, pickupPincode, cod = 1, we
   const origin = pickupPincode || config.senderPincode || '110001';
   const cleanDeliveryPin = String(deliveryPincode).trim();
 
-  // Try live Shiprocket API if credentials exist
-  if (config.email && config.password) {
+  // Try live Shiprocket API if credentials or token exist
+  if (config.isEnabled) {
     try {
       const res = await makeShiprocketRequest('GET', '/courier/serviceability/', null, {
         pickup_postcode: origin,
@@ -432,41 +432,57 @@ async function createShiprocketOrder(orderId, options = {}) {
   const firstName = nameParts[0] || 'Customer';
   const lastName = nameParts.slice(1).join(' ') || '';
 
-  // Order items (Shiprocket expects GST-inclusive selling_price so sub_total + shipping - discount === order.total)
+  // Order items: Shiprocket expects GST-inclusive selling_price so
+  // sub_total + shipping_charges + transaction_charges - total_discount === order.total.
   const rawItems = order.items || [];
   const orderSubtotal = Number(order.subtotal || 0);
-  const orderTax = Number(order.tax || 0);
+  const orderGoodsTax = Number(order.goodsTax ?? order.tax ?? 0);
   const orderShipping = Number(order.deliveryCharge || 0);
   const orderDiscount = Number(order.couponDiscount || 0);
-  const taxRate = orderSubtotal > 0 && orderTax > 0 ? Math.round((orderTax / orderSubtotal) * 100) : 0;
-  const taxFactor = orderSubtotal > 0 && orderTax > 0 ? 1 + orderTax / orderSubtotal : 1;
-  const targetSubTotal = Math.max(0, Number(order.total || 0) - orderShipping + orderDiscount);
+  const extraChargesTax = order.chargesInclusive === false ? Number(order.chargesTax || 0) : 0;
+  const transactionCharges = Math.round((Number(order.platformFee || 0) + extraChargesTax) * 100) / 100;
+  const isExclusiveGoods = order.gstInclusive === false;
+  const fallbackTaxRate = orderSubtotal > 0 && orderGoodsTax > 0 ? Math.round((orderGoodsTax / orderSubtotal) * 100) : 0;
+  const fallbackTaxRatio = orderSubtotal > 0 && orderGoodsTax > 0 ? orderGoodsTax / orderSubtotal : 0;
+  const targetSubTotal = Math.max(
+    0,
+    Math.round((Number(order.total || 0) - orderShipping - transactionCharges + orderDiscount) * 100) / 100
+  );
 
   const orderItems = rawItems.map((item, idx) => {
     const sku =
       (item.product?.sku || item.product?.slug || `AY-ITEM-${idx + 1}`) +
       (item.variant?.size ? `-${item.variant.size}` : '');
+    const units = Number(item.quantity) || 1;
     const baseUnitPrice = Number(item.price) || 0;
-    const gstInclusivePrice = orderTax > 0 ? Math.round(baseUnitPrice * taxFactor) : baseUnitPrice;
+    const extraTaxPerUnit = isExclusiveGoods
+      ? Number(item.taxAmount) > 0
+        ? Number(item.taxAmount) / units
+        : baseUnitPrice * fallbackTaxRatio
+      : 0;
+    const sellingPrice = Math.round((baseUnitPrice + extraTaxPerUnit) * 100) / 100;
+    const itemTaxRate = item.gstRate != null ? Number(item.gstRate) : fallbackTaxRate;
+    const parsedHsn = parseInt(item.hsnCode, 10);
+
     return {
       name: (item.name || 'Apparel Item').slice(0, 50),
       sku: sku.slice(0, 50),
-      units: Number(item.quantity) || 1,
-      selling_price: gstInclusivePrice,
+      units,
+      selling_price: sellingPrice,
       discount: 0,
-      tax: taxRate,
-      hsn: 61091000,
+      tax: itemTaxRate,
+      hsn: Number.isFinite(parsedHsn) && parsedHsn > 0 ? parsedHsn : 61091000,
     };
   });
 
   // Adjust any 1-rupee rounding diff onto a single-unit item so sum(selling_price * units) === targetSubTotal
-  let itemsSubTotal = orderItems.reduce((sum, it) => sum + it.selling_price * it.units, 0);
-  const roundingDiff = targetSubTotal - itemsSubTotal;
-  if (roundingDiff !== 0 && orderTax > 0) {
+  let itemsSubTotal = Math.round(orderItems.reduce((sum, it) => sum + it.selling_price * it.units, 0) * 100) / 100;
+  const roundingDiff = Math.round((targetSubTotal - itemsSubTotal) * 100) / 100;
+  if (roundingDiff !== 0) {
     const singleUnitIdx = orderItems.findIndex((it) => it.units === 1);
     if (singleUnitIdx !== -1 && orderItems[singleUnitIdx].selling_price + roundingDiff >= 0) {
-      orderItems[singleUnitIdx].selling_price += roundingDiff;
-      itemsSubTotal += roundingDiff;
+      orderItems[singleUnitIdx].selling_price = Math.round((orderItems[singleUnitIdx].selling_price + roundingDiff) * 100) / 100;
+      itemsSubTotal = Math.round((itemsSubTotal + roundingDiff) * 100) / 100;
     }
   }
 
@@ -505,9 +521,9 @@ async function createShiprocketOrder(orderId, options = {}) {
     payment_method: paymentMethod,
     shipping_charges: orderShipping,
     giftwrap_charges: 0,
-    transaction_charges: 0,
+    transaction_charges: transactionCharges,
     total_discount: orderDiscount,
-    sub_total: itemsSubTotal || Number(order.subtotal || order.total),
+    sub_total: itemsSubTotal || targetSubTotal || Number(order.subtotal || order.total),
     length,
     breadth,
     height,
@@ -1171,12 +1187,211 @@ async function manualShip(orderId, options = {}) {
   return { success: true, message: 'Order marked as shipped manually', order };
 }
 
+/**
+ * List orders with Shiprocket fulfillment status & summary counts for Admin Dashboard
+ */
+async function listShiprocketOrders({ filter = 'all', search = '', page = 1, limit = 25 } = {}) {
+  const pageNum = Math.max(1, Number(page) || 1);
+  const limitNum = Math.min(100, Math.max(1, Number(limit) || 25));
+
+  const baseNotCancelled = { status: { $nin: ['cancelled', 'returned', 'refunded'] } };
+  const playableOrCod = {
+    $or: [{ 'paymentInfo.provider': 'cod' }, { 'paymentInfo.status': 'paid' }],
+  };
+
+  const filterClauses = {
+    all: {},
+    ready: {
+      ...baseNotCancelled,
+      ...playableOrCod,
+      $or: [{ 'shiprocket.orderId': { $exists: false } }, { 'shiprocket.orderId': null }],
+    },
+    pushed: {
+      'shiprocket.orderId': { $ne: null },
+      $or: [{ 'shiprocket.awbCode': { $exists: false } }, { 'shiprocket.awbCode': '' }, { 'shiprocket.awbCode': null }],
+    },
+    awb_assigned: {
+      'shiprocket.awbCode': { $nin: ['', null] },
+      status: { $in: ['placed', 'pending', 'confirmed', 'packed'] },
+    },
+    in_transit: {
+      status: { $in: ['shipped', 'out_for_delivery'] },
+    },
+    delivered: {
+      status: 'delivered',
+    },
+    error: {
+      'shiprocket.errorMessage': { $nin: ['', null] },
+    },
+  };
+
+  const query = { ...(filterClauses[filter] || {}) };
+  const q = String(search || '').trim();
+  if (q) {
+    const regex = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+    query.$and = query.$and || [];
+    query.$and.push({
+      $or: [
+        { orderNumber: regex },
+        { 'shiprocket.awbCode': regex },
+        { trackingNumber: regex },
+        { 'shippingAddress.fullName': regex },
+        { 'shippingAddress.phone': regex },
+        { 'shippingAddress.pincode': regex },
+      ],
+    });
+  }
+
+  const [orders, total, readyCount, pushedCount, awbCount, transitCount, deliveredCount, errorCount] =
+    await Promise.all([
+      Order.find(query)
+        .populate('user', 'name email phone')
+        .sort({ createdAt: -1 })
+        .skip((pageNum - 1) * limitNum)
+        .limit(limitNum)
+        .lean(),
+      Order.countDocuments(query),
+      Order.countDocuments(filterClauses.ready),
+      Order.countDocuments(filterClauses.pushed),
+      Order.countDocuments(filterClauses.awb_assigned),
+      Order.countDocuments(filterClauses.in_transit),
+      Order.countDocuments(filterClauses.delivered),
+      Order.countDocuments(filterClauses.error),
+    ]);
+
+  return {
+    orders,
+    counts: {
+      ready: readyCount,
+      pushed: pushedCount,
+      awbAssigned: awbCount,
+      inTransit: transitCount,
+      delivered: deliveredCount,
+      errors: errorCount,
+    },
+    pagination: {
+      page: pageNum,
+      limit: limitNum,
+      total,
+      pages: Math.max(1, Math.ceil(total / limitNum)),
+    },
+  };
+}
+
+/**
+ * Add a new pickup location in Shiprocket
+ */
+async function addPickupLocation(payload = {}) {
+  const required = ['pickup_location', 'name', 'email', 'phone', 'address', 'city', 'state', 'pin_code'];
+  for (const field of required) {
+    if (!String(payload[field] || '').trim()) {
+      throw new ApiError(400, `Missing required pickup field: ${field}`);
+    }
+  }
+  const body = {
+    pickup_location: String(payload.pickup_location).trim(),
+    name: String(payload.name).trim(),
+    email: String(payload.email).trim(),
+    phone: String(payload.phone).replace(/\D/g, '').slice(-10),
+    address: String(payload.address).trim(),
+    address_2: String(payload.address_2 || '').trim(),
+    city: String(payload.city).trim(),
+    state: String(payload.state).trim(),
+    country: String(payload.country || 'India').trim(),
+    pin_code: String(payload.pin_code).trim(),
+  };
+
+  try {
+    const res = await makeShiprocketRequest('POST', '/settings/company/addpickup', body);
+    return {
+      success: true,
+      message: 'Pickup location added on Shiprocket',
+      data: res.data,
+    };
+  } catch (err) {
+    const msg = err.response?.data?.message || err.message || 'Failed to add pickup location';
+    throw new ApiError(err.response?.status || 400, `Add Pickup Failed: ${msg}`);
+  }
+}
+
+/**
+ * Fetch NDR (Non-Delivery Report) shipments from Shiprocket
+ */
+async function listNdrShipments() {
+  try {
+    const res = await makeShiprocketRequest('GET', '/ndr/all');
+    return {
+      shipments: res.data?.data || [],
+      meta: res.data?.meta || null,
+    };
+  } catch (err) {
+    const msg = err.response?.data?.message || err.message || 'Failed to load NDR shipments';
+    throw new ApiError(err.response?.status || 400, `NDR Fetch Failed: ${msg}`);
+  }
+}
+
+/**
+ * Submit an NDR action (re-attempt or return) on Shiprocket
+ */
+async function submitNdrAction(awbCode, { action = 're-attempt', comments = '' } = {}) {
+  if (!awbCode) throw new ApiError(400, 'AWB code is required');
+  try {
+    const res = await makeShiprocketRequest('POST', `/ndr/${encodeURIComponent(awbCode)}/action`, {
+      action,
+      comments: comments || `Admin requested ${action}`,
+    });
+    return {
+      success: true,
+      message: `NDR action "${action}" submitted for ${awbCode}`,
+      data: res.data,
+    };
+  } catch (err) {
+    const msg = err.response?.data?.message || err.message || 'Failed to submit NDR action';
+    throw new ApiError(err.response?.status || 400, `NDR Action Failed: ${msg}`);
+  }
+}
+
+/**
+ * Bulk Shiprocket operations across multiple order IDs
+ */
+async function bulkAction({ action, orderIds = [] } = {}) {
+  if (!Array.isArray(orderIds) || orderIds.length === 0) {
+    throw new ApiError(400, 'Select at least one order');
+  }
+
+  const results = [];
+  for (const id of orderIds.slice(0, 50)) {
+    try {
+      let res;
+      if (action === 'create') res = await createShiprocketOrder(id);
+      else if (action === 'assign-awb') res = await assignAwb(id);
+      else if (action === 'pickup') res = await requestPickup(id);
+      else if (action === 'label') res = await generateLabel(id);
+      else if (action === 'manifest') res = await generateManifest(id);
+      else throw new ApiError(400, `Unsupported bulk action: ${action}`);
+      results.push({ orderId: id, success: true, data: res });
+    } catch (err) {
+      results.push({ orderId: id, success: false, error: err.message });
+    }
+  }
+
+  const succeeded = results.filter((r) => r.success).length;
+  return {
+    total: results.length,
+    succeeded,
+    failed: results.length - succeeded,
+    results,
+  };
+}
+
 module.exports = {
   getShiprocketConfig,
   getToken,
   testConnection,
   getPickupLocations,
+  addPickupLocation,
   checkServiceability,
+  listShiprocketOrders,
   createShiprocketOrder,
   assignAwb,
   requestPickup,
@@ -1189,4 +1404,7 @@ module.exports = {
   handleWebhook,
   clearOrderError,
   manualShip,
+  listNdrShipments,
+  submitNdrAction,
+  bulkAction,
 };

@@ -203,11 +203,59 @@ async function manualShip(req, res, next) {
   }
 }
 
+async function listOrders(req, res, next) {
+  try {
+    const result = await service.listShiprocketOrders(req.query);
+    res.json(new ApiResponse(200, result));
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function addPickupLocation(req, res, next) {
+  try {
+    const result = await service.addPickupLocation(req.body);
+    res.json(new ApiResponse(201, result, result.message));
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function listNdr(req, res, next) {
+  try {
+    const result = await service.listNdrShipments();
+    res.json(new ApiResponse(200, result));
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function actionNdr(req, res, next) {
+  try {
+    const { awbCode } = req.params;
+    const result = await service.submitNdrAction(awbCode, req.body);
+    res.json(new ApiResponse(200, result, result.message));
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function bulkAction(req, res, next) {
+  try {
+    const result = await service.bulkAction(req.body);
+    res.json(new ApiResponse(200, result, `Processed ${result.succeeded}/${result.total} shipments`));
+  } catch (err) {
+    next(err);
+  }
+}
+
 module.exports = {
   getConfig,
   testConnection,
   getPickupLocations,
+  addPickupLocation,
   checkServiceability,
+  listOrders,
   createOrder,
   assignAwb,
   requestPickup,
@@ -220,4 +268,7 @@ module.exports = {
   handleWebhook,
   clearOrderError,
   manualShip,
+  listNdr,
+  actionNdr,
+  bulkAction,
 };
