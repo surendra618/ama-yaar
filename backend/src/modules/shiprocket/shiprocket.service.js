@@ -424,21 +424,43 @@ async function createShiprocketOrder(orderId, options = {}) {
   const firstName = nameParts[0] || 'Customer';
   const lastName = nameParts.slice(1).join(' ') || '';
 
-  // Order items
-  const orderItems = (order.items || []).map((item, idx) => {
+  // Order items (Shiprocket expects GST-inclusive selling_price so sub_total + shipping - discount === order.total)
+  const rawItems = order.items || [];
+  const orderSubtotal = Number(order.subtotal || 0);
+  const orderTax = Number(order.tax || 0);
+  const orderShipping = Number(order.deliveryCharge || 0);
+  const orderDiscount = Number(order.couponDiscount || 0);
+  const taxRate = orderSubtotal > 0 && orderTax > 0 ? Math.round((orderTax / orderSubtotal) * 100) : 0;
+  const taxFactor = orderSubtotal > 0 && orderTax > 0 ? 1 + orderTax / orderSubtotal : 1;
+  const targetSubTotal = Math.max(0, Number(order.total || 0) - orderShipping + orderDiscount);
+
+  const orderItems = rawItems.map((item, idx) => {
     const sku =
       (item.product?.sku || item.product?.slug || `AY-ITEM-${idx + 1}`) +
       (item.variant?.size ? `-${item.variant.size}` : '');
+    const baseUnitPrice = Number(item.price) || 0;
+    const gstInclusivePrice = orderTax > 0 ? Math.round(baseUnitPrice * taxFactor) : baseUnitPrice;
     return {
       name: (item.name || 'Apparel Item').slice(0, 50),
       sku: sku.slice(0, 50),
       units: Number(item.quantity) || 1,
-      selling_price: Number(item.price) || 0,
+      selling_price: gstInclusivePrice,
       discount: 0,
-      tax: 0,
+      tax: taxRate,
       hsn: 61091000,
     };
   });
+
+  // Adjust any 1-rupee rounding diff onto a single-unit item so sum(selling_price * units) === targetSubTotal
+  let itemsSubTotal = orderItems.reduce((sum, it) => sum + it.selling_price * it.units, 0);
+  const roundingDiff = targetSubTotal - itemsSubTotal;
+  if (roundingDiff !== 0 && orderTax > 0) {
+    const singleUnitIdx = orderItems.findIndex((it) => it.units === 1);
+    if (singleUnitIdx !== -1 && orderItems[singleUnitIdx].selling_price + roundingDiff >= 0) {
+      orderItems[singleUnitIdx].selling_price += roundingDiff;
+      itemsSubTotal += roundingDiff;
+    }
+  }
 
   const isCod = order.paymentInfo?.provider === 'cod' || order.paymentInfo?.method?.toLowerCase().includes('cod');
   const paymentMethod = isCod ? 'COD' : 'Prepaid';
@@ -473,11 +495,11 @@ async function createShiprocketOrder(orderId, options = {}) {
     shipping_is_billing: true,
     order_items: orderItems,
     payment_method: paymentMethod,
-    shipping_charges: Number(order.deliveryCharge || 0),
+    shipping_charges: orderShipping,
     giftwrap_charges: 0,
     transaction_charges: 0,
-    total_discount: Number(order.couponDiscount || 0),
-    sub_total: Number(order.subtotal || order.total),
+    total_discount: orderDiscount,
+    sub_total: itemsSubTotal || Number(order.subtotal || order.total),
     length,
     breadth,
     height,
