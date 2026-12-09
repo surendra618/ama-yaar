@@ -53,7 +53,7 @@ const requestPayout = asyncHandler(async (req, res) => {
 
 const requestCoupon = asyncHandler(async (req, res) => {
   const userId = req.user.id || req.user._id;
-  const data = await service.requestCouponRenewal(userId);
+  const data = await service.requestCouponRenewal(userId, req.body || {});
   res.status(200).json(new ApiResponse(200, data, 'Coupon request sent to admin'));
 });
 
@@ -75,7 +75,8 @@ const updateSettingsAdmin = asyncHandler(async (req, res) => {
 
 const reissueCouponAdmin = asyncHandler(async (req, res) => {
   const data = await service.fulfillCouponRequestAdmin(req.params.id, req.body || {});
-  res.status(200).json(new ApiResponse(200, data, 'New coupon issued'));
+  const message = data?.mode === 'increase' ? 'Coupon uses updated' : 'New coupon issued';
+  res.status(200).json(new ApiResponse(200, data, message));
 });
 
 const listPayoutsAdmin = asyncHandler(async (req, res) => {

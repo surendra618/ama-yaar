@@ -1,7 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { STORE_URL } from '../utils/storeUrl';
 import { useDispatch } from 'react-redux';
+import api from '../lib/axios';
+import socket from '../lib/socket';
 import {
   LayoutDashboard,
   Users,
@@ -108,6 +110,52 @@ export default function Sidebar() {
   const dispatch = useDispatch();
   const navigate = useNavigate();
   const [navSearch, setNavSearch] = useState('');
+  const [creatorCounts, setCreatorCounts] = useState({ coupon: 0, payout: 0 });
+
+  useEffect(() => {
+    let active = true;
+    api.get('/creators/admin/list', { params: { limit: 1 }, skipLoader: true, skipErrorToast: true })
+      .then((res) => {
+        if (!active) return;
+        const d = res.data?.data || {};
+        setCreatorCounts({
+          coupon: Number(d.pendingCouponRequests) || 0,
+          payout: Number(d.pendingPayoutRequests) || 0,
+        });
+      })
+      .catch(() => {});
+
+    const onPayout = (data) => {
+      setCreatorCounts((prev) => ({ ...prev, payout: Number(data?.pendingCount) || prev.payout + 1 }));
+    };
+    const onCoupon = (data) => {
+      setCreatorCounts((prev) => ({ ...prev, coupon: Number(data?.pendingCount) || prev.coupon + 1 }));
+    };
+    const onCountsUpdated = (data) => {
+      setCreatorCounts((prev) => ({
+        coupon: data?.pendingCouponRequests !== undefined ? Number(data.pendingCouponRequests) || 0 : prev.coupon,
+        payout: data?.pendingPayoutRequests !== undefined ? Number(data.pendingPayoutRequests) || 0 : prev.payout,
+      }));
+    };
+    const onLocalCounts = (e) => {
+      const detail = e?.detail || {};
+      onCountsUpdated(detail);
+    };
+
+    socket.on('payout_requested', onPayout);
+    socket.on('coupon_requested', onCoupon);
+    socket.on('creator_counts_updated', onCountsUpdated);
+    window.addEventListener('ama-creator-counts', onLocalCounts);
+    return () => {
+      active = false;
+      socket.off('payout_requested', onPayout);
+      socket.off('coupon_requested', onCoupon);
+      socket.off('creator_counts_updated', onCountsUpdated);
+      window.removeEventListener('ama-creator-counts', onLocalCounts);
+    };
+  }, []);
+
+  const totalCreatorRequests = creatorCounts.coupon + creatorCounts.payout;
 
   const handleLogout = () => {
     dispatch(logout());
@@ -180,7 +228,14 @@ export default function Sidebar() {
                         <span className="truncate">{label}</span>
                       </div>
 
-                      {isActive && <div className="h-1.5 w-1.5 rounded-full bg-[#facc15] shrink-0" />}
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {to === '/creators' && totalCreatorRequests > 0 && (
+                          <span className="inline-flex min-w-[18px] h-[18px] items-center justify-center rounded-full bg-rose-600 px-1.5 text-[10px] font-black text-white">
+                            {totalCreatorRequests}
+                          </span>
+                        )}
+                        {isActive && <div className="h-1.5 w-1.5 rounded-full bg-[#facc15] shrink-0" />}
+                      </div>
                     </>
                   )}
                 </NavLink>

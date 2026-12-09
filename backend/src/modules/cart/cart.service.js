@@ -1,7 +1,7 @@
 const Cart = require('./cart.model');
 const Product = require('../product/product.model');
 const Coupon = require('../coupon/coupon.model');
-const { Creator } = require('../creator/creator.model');
+const couponService = require('../coupon/coupon.service');
 const ApiError = require('../../utils/ApiError');
 const { resolveItemPrice, getAvailableStock } = require('../product/stock');
 const settingService = require('../setting/setting.service');
@@ -178,6 +178,15 @@ async function getCart(userId) {
     cart = await Cart.create({ user: userId, items: [] });
   }
 
+  if (cart.coupon) {
+    try {
+      await couponService.assertCouponEligible(cart.coupon, { userId, checkMinOrder: false });
+    } catch {
+      cart.coupon = null;
+      await cart.save().catch(() => {});
+    }
+  }
+
   return await calculateSummary(cart);
 }
 
@@ -292,20 +301,6 @@ async function applyCoupon(userId, { code }) {
   const coupon = await Coupon.findOne({ code: code.toUpperCase().trim(), isActive: true });
   if (!coupon) throw new ApiError(404, 'Invalid coupon code');
 
-  const now = new Date();
-  if (coupon.startDate > now || coupon.expiryDate < now) {
-    throw new ApiError(400, 'Coupon has expired');
-  }
-
-  if (coupon.usageLimit > 0 && coupon.usedCount >= coupon.usageLimit) {
-    throw new ApiError(400, 'Coupon usage limit reached');
-  }
-
-  // Creators cannot discount their own purchases with their audience coupon.
-  if (await Creator.exists({ user: userId, couponCode: coupon.code })) {
-    throw new ApiError(400, 'You cannot use your own creator coupon.');
-  }
-
   let cart = await Cart.findOne({ user: userId }).populate('items.product');
   if (!cart || cart.items.length === 0) {
     throw new ApiError(400, 'Cart is empty');
@@ -314,9 +309,8 @@ async function applyCoupon(userId, { code }) {
   const subtotal = cart.items
     .filter((item) => item.product && item.product.isActive !== false && !item.product.isDeleted)
     .reduce((acc, item) => acc + resolveItemPrice(item.product, item.variant) * item.quantity, 0);
-  if (coupon.minOrderValue && subtotal < coupon.minOrderValue) {
-    throw new ApiError(400, `Minimum order value of ₹${coupon.minOrderValue} required for this coupon`);
-  }
+
+  await couponService.assertCouponEligible(coupon, { userId, subtotal, checkMinOrder: true });
 
   cart.coupon = coupon._id;
   await cart.save();

@@ -49,6 +49,7 @@ const creatorSchema = new mongoose.Schema(
     minPayoutAmount: { type: Number, default: 500, min: 1 },
     couponRequestStatus: { type: String, enum: ['none', 'pending'], default: 'none' },
     couponRequestReason: { type: String, default: '' },
+    couponRequestedUses: { type: Number, default: null },
     couponRequestedAt: { type: Date },
 
     // Financial & Wallet

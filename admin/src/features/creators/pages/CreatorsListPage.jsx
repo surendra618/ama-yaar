@@ -26,8 +26,9 @@ import useSessionState from '../../../hooks/useSessionState';
 
 export default function CreatorsListPage() {
   const [creators, setCreators] = useState([]);
+  const [couponRequests, setCouponRequests] = useState([]);
   const [payouts, setPayouts] = useState([]);
-  const [tab, setTab] = useSessionState('creators.tab', 'creators'); // 'creators' | 'payouts'
+  const [tab, setTab] = useSessionState('creators.tab', 'creators'); // 'creators' | 'payouts' | 'coupon_requests'
   const [statusFilter, setStatusFilter] = useSessionState('creators.status', 'all');
   const [search, setSearch] = useSessionState('creators.search', '');
   const [page, setPage] = useSessionState('creators.page', 1);
@@ -58,7 +59,10 @@ export default function CreatorsListPage() {
     setSelectedCreator({
       ...c,
       customerDiscountRate: c.customerDiscountRate ?? 10,
-      couponUsageLimit: c.couponUsageLimit || c.couponStatus?.usageLimit || 10,
+      couponUsageLimit:
+        (c.couponRequestStatus === 'pending' && c.couponRequestedUses)
+          ? c.couponRequestedUses
+          : (c.couponUsageLimit || c.couponStatus?.usageLimit || 10),
     });
     setProductSearch('');
     setActionError('');
@@ -147,9 +151,14 @@ export default function CreatorsListPage() {
         params: { status: statusFilter, search, page, limit: 15 },
       });
       setCreators(res.data?.data?.creators || []);
-      setPendingCouponRequests(res.data?.data?.pendingCouponRequests || 0);
-      setPendingPayoutRequests(res.data?.data?.pendingPayoutRequests || 0);
+      const nextCoupon = res.data?.data?.pendingCouponRequests || 0;
+      const nextPayout = res.data?.data?.pendingPayoutRequests || 0;
+      setPendingCouponRequests(nextCoupon);
+      setPendingPayoutRequests(nextPayout);
       setLatestPayoutRequest(res.data?.data?.latestPayoutRequest || null);
+      window.dispatchEvent(new CustomEvent('ama-creator-counts', {
+        detail: { pendingCouponRequests: nextCoupon, pendingPayoutRequests: nextPayout },
+      }));
       setPagination(res.data?.data?.pagination || { page: 1, limit: 15, total: 0, pages: 1 });
     } catch (err) {
       console.error('Failed to load creators:', err.message);
@@ -165,8 +174,16 @@ export default function CreatorsListPage() {
         params: { page, limit: 15 },
       });
       setPayouts(res.data?.data?.payouts || []);
-      setPendingPayoutRequests(res.data?.data?.pendingPayoutRequests || 0);
+      const nextPayout = res.data?.data?.pendingPayoutRequests || 0;
+      const nextCoupon = res.data?.data?.pendingCouponRequests ?? pendingCouponRequests;
+      setPendingPayoutRequests(nextPayout);
+      if (res.data?.data?.pendingCouponRequests !== undefined) {
+        setPendingCouponRequests(res.data.data.pendingCouponRequests);
+      }
       setLatestPayoutRequest(res.data?.data?.latestPayoutRequest || null);
+      window.dispatchEvent(new CustomEvent('ama-creator-counts', {
+        detail: { pendingCouponRequests: nextCoupon, pendingPayoutRequests: nextPayout },
+      }));
       setPagination(res.data?.data?.pagination || { page: 1, limit: 15, total: 0, pages: 1 });
     } catch (err) {
       console.error('Failed to load payouts:', err.message);
@@ -175,9 +192,39 @@ export default function CreatorsListPage() {
     }
   };
 
+  const fetchCouponRequests = async () => {
+    try {
+      setLoading(true);
+      const res = await api.get('/creators/admin/list', {
+        params: { status: 'coupon_requested', search, page, limit: 15 },
+      });
+      setCouponRequests(res.data?.data?.creators || []);
+      const nextCoupon = res.data?.data?.pendingCouponRequests || 0;
+      const nextPayout = res.data?.data?.pendingPayoutRequests || 0;
+      setPendingCouponRequests(nextCoupon);
+      setPendingPayoutRequests(nextPayout);
+      setLatestPayoutRequest(res.data?.data?.latestPayoutRequest || null);
+      window.dispatchEvent(new CustomEvent('ama-creator-counts', {
+        detail: { pendingCouponRequests: nextCoupon, pendingPayoutRequests: nextPayout },
+      }));
+      setPagination(res.data?.data?.pagination || { page: 1, limit: 15, total: 0, pages: 1 });
+    } catch (err) {
+      console.error('Failed to load coupon requests:', err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   useEffect(() => {
+    if (statusFilter === 'coupon_requested') {
+      setStatusFilter('all');
+      setTab('coupon_requests');
+      return;
+    }
     if (tab === 'creators') {
       fetchCreators();
+    } else if (tab === 'coupon_requests') {
+      fetchCouponRequests();
     } else {
       fetchPayouts();
     }
@@ -185,7 +232,8 @@ export default function CreatorsListPage() {
 
   useEffect(() => {
     const onPayout = (data) => {
-      setPendingPayoutRequests(data?.pendingCount || 0);
+      const nextPayout = Number(data?.pendingCount) || 0;
+      setPendingPayoutRequests(nextPayout);
       setLatestPayoutRequest({
         amount: data?.amount,
         status: 'requested',
@@ -193,12 +241,35 @@ export default function CreatorsListPage() {
       });
       if (tab === 'payouts') fetchPayouts();
     };
-    const openPayouts = () => setTab('payouts');
+    const onCouponRequest = (data) => {
+      const nextCoupon = Number(data?.pendingCount) || 0;
+      setPendingCouponRequests(nextCoupon);
+      if (tab === 'creators') fetchCreators();
+      else if (tab === 'coupon_requests') fetchCouponRequests();
+    };
+    const onCountsUpdated = (data) => {
+      if (data?.pendingCouponRequests !== undefined) setPendingCouponRequests(Number(data.pendingCouponRequests) || 0);
+      if (data?.pendingPayoutRequests !== undefined) setPendingPayoutRequests(Number(data.pendingPayoutRequests) || 0);
+    };
+    const openPayouts = () => {
+      setTab('payouts');
+      setPage(1);
+    };
+    const openCouponRequests = () => {
+      setTab('coupon_requests');
+      setPage(1);
+    };
     socket.on('payout_requested', onPayout);
+    socket.on('coupon_requested', onCouponRequest);
+    socket.on('creator_counts_updated', onCountsUpdated);
     window.addEventListener('ama-open-payouts', openPayouts);
+    window.addEventListener('ama-open-coupon-requests', openCouponRequests);
     return () => {
       socket.off('payout_requested', onPayout);
+      socket.off('coupon_requested', onCouponRequest);
+      socket.off('creator_counts_updated', onCountsUpdated);
       window.removeEventListener('ama-open-payouts', openPayouts);
+      window.removeEventListener('ama-open-coupon-requests', openCouponRequests);
     };
   }, [tab]);
 
@@ -247,10 +318,15 @@ export default function CreatorsListPage() {
           customerDiscountRate: saved.customerDiscountRate,
           couponUsageLimit: saved.couponUsageLimit,
           minPayoutAmount: saved.minPayoutAmount,
+          couponRequestStatus: saved.couponRequestStatus || 'none',
+          couponRequestReason: saved.couponRequestReason || '',
+          couponRequestedUses: saved.couponRequestedUses ?? null,
+          couponStatus: saved.couponStatus || prev.couponStatus,
         }));
       }
       setSettingsSaved(true);
-      fetchCreators();
+      if (tab === 'coupon_requests') fetchCouponRequests();
+      else fetchCreators();
     } catch (err) {
       setActionError(err.response?.data?.message || 'Failed to save creator settings.');
     } finally {
@@ -258,7 +334,32 @@ export default function CreatorsListPage() {
     }
   };
 
-  const handleReissueCoupon = async () => {
+  const handleQuickApproveCoupon = async (creatorRow) => {
+    if (!creatorRow?._id) return;
+    const uses = Number(creatorRow.couponRequestedUses || creatorRow.couponUsageLimit || 10);
+    const mode = creatorRow.couponStatus?.state === 'active' ? 'increase' : 'reissue';
+    try {
+      setCouponReissuing(true);
+      await api.post(`/creators/admin/${creatorRow._id}/reissue-coupon`, {
+        couponUsageLimit: uses,
+        customerDiscountRate: Number(creatorRow.customerDiscountRate ?? 10),
+        mode,
+      });
+      toast.success(
+        mode === 'increase'
+          ? `Approved ${uses} uses for ${creatorRow.couponCode}`
+          : `Issued new coupon for ${creatorRow.name}`
+      );
+      if (tab === 'coupon_requests') fetchCouponRequests();
+      else fetchCreators();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to approve coupon request.');
+    } finally {
+      setCouponReissuing(false);
+    }
+  };
+
+  const handleReissueCoupon = async (mode = undefined) => {
     if (!selectedCreator) return;
     const couponUsageLimit = Number(selectedCreator.couponUsageLimit);
     if (!Number.isInteger(couponUsageLimit) || couponUsageLimit < 1) {
@@ -271,6 +372,7 @@ export default function CreatorsListPage() {
       const res = await api.post(`/creators/admin/${selectedCreator._id}/reissue-coupon`, {
         couponUsageLimit,
         customerDiscountRate: Number(selectedCreator.customerDiscountRate),
+        ...(mode ? { mode } : {}),
       });
       const saved = res.data?.data || {};
       setSelectedCreator((prev) => ({
@@ -280,11 +382,13 @@ export default function CreatorsListPage() {
         customerDiscountRate: saved.customerDiscountRate ?? prev.customerDiscountRate,
         couponRequestStatus: 'none',
         couponRequestReason: '',
+        couponRequestedUses: null,
         couponStatus: saved.couponStatus || { state: 'active', label: 'active', requestStatus: 'none' },
       }));
-      fetchCreators();
+      if (tab === 'coupon_requests') fetchCouponRequests();
+      else fetchCreators();
     } catch (err) {
-      setActionError(err.response?.data?.message || 'Failed to reissue coupon.');
+      setActionError(err.response?.data?.message || 'Failed to update creator coupon.');
     } finally {
       setCouponReissuing(false);
     }
@@ -345,7 +449,7 @@ export default function CreatorsListPage() {
               {pendingCouponRequests > 0 && (
                 <button
                   type="button"
-                  onClick={() => { setTab('creators'); setStatusFilter('coupon_requested'); setPage(1); }}
+                  onClick={() => { setTab('coupon_requests'); setPage(1); }}
                   className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-800"
                 >
                   {pendingCouponRequests} coupon request{pendingCouponRequests === 1 ? '' : 's'} waiting
@@ -377,10 +481,10 @@ export default function CreatorsListPage() {
               </span>
             </button>
           )}
-        <div className="flex items-center rounded-xl bg-slate-100 p-1 border border-slate-200/80">
+        <div className="flex flex-wrap items-center rounded-xl bg-slate-100 p-1 border border-slate-200/80">
           <button
             onClick={() => { setTab('creators'); setPage(1); }}
-            className={`rounded-lg px-4 py-1.5 text-xs font-bold transition ${
+            className={`inline-flex items-center rounded-lg px-4 py-1.5 text-xs font-bold transition ${
               tab === 'creators' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -394,8 +498,21 @@ export default function CreatorsListPage() {
           >
             Payout Requests
             {pendingPayoutRequests > 0 && (
-              <span className="ml-1.5 inline-flex min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-black text-white">
+              <span className="ml-1.5 inline-flex min-w-[18px] h-[18px] items-center justify-center rounded-full bg-rose-600 px-1.5 text-[10px] font-black text-white">
                 {pendingPayoutRequests}
+              </span>
+            )}
+          </button>
+          <button
+            onClick={() => { setTab('coupon_requests'); setPage(1); }}
+            className={`inline-flex items-center rounded-lg px-4 py-1.5 text-xs font-bold transition ${
+              tab === 'coupon_requests' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Coupon Requests
+            {pendingCouponRequests > 0 && (
+              <span className="ml-1.5 inline-flex min-w-[18px] h-[18px] items-center justify-center rounded-full bg-amber-500 px-1.5 text-[10px] font-black text-white">
+                {pendingCouponRequests}
               </span>
             )}
           </button>
@@ -408,12 +525,12 @@ export default function CreatorsListPage() {
         <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs space-y-4">
           {/* Filter Bar */}
           <div className="flex flex-col sm:flex-row gap-3 justify-between">
-            <div className="flex items-center gap-2">
-              {[['all', 'all'], ['submitted', 'submitted'], ['approved', 'approved'], ['rejected', 'rejected'], ['suspended', 'suspended'], ['coupon_requested', 'coupon requests']].map(([st, label]) => (
+            <div className="flex flex-wrap items-center gap-2">
+              {[['all', 'all'], ['submitted', 'submitted'], ['approved', 'approved'], ['rejected', 'rejected'], ['suspended', 'suspended']].map(([st, label]) => (
                 <button
                   key={st}
                   onClick={() => { setStatusFilter(st); setPage(1); }}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-bold uppercase tracking-wider transition ${
+                  className={`inline-flex items-center rounded-lg px-3 py-1.5 text-xs font-bold uppercase tracking-wider transition ${
                     statusFilter === st
                       ? 'bg-slate-900 text-white'
                       : 'bg-slate-50 text-slate-600 hover:bg-slate-100 border border-slate-200/60'
@@ -514,6 +631,124 @@ export default function CreatorsListPage() {
                       </td>
                     </tr>
                   ))
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          <Pagination
+            page={page}
+            pages={pagination.pages}
+            total={pagination.total}
+            onPageChange={setPage}
+          />
+        </div>
+      )}
+
+      {/* COUPON REQUESTS TAB */}
+      {tab === 'coupon_requests' && (
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">Pending Coupon &amp; Uses Requests</h2>
+              <p className="text-[11px] text-slate-500">
+                Creators who requested more coupon uses or a new audience coupon from their dashboard.
+              </p>
+            </div>
+            <div className="relative sm:w-64">
+              <Search className="h-4 w-4 absolute left-3 top-2.5 text-slate-400" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+                placeholder="Search creator or coupon..."
+                className="w-full rounded-xl border border-slate-200 pl-9 pr-3 py-1.5 text-xs text-slate-900 focus:outline-none focus:border-slate-900"
+              />
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs text-slate-700">
+              <thead className="bg-slate-50 text-[10.5px] uppercase font-black text-slate-400 border-y border-slate-100">
+                <tr>
+                  <th className="py-3 px-3">Requested At</th>
+                  <th className="py-3 px-3">Creator Details</th>
+                  <th className="py-3 px-3">Current Coupon</th>
+                  <th className="py-3 px-3">Requested Uses &amp; Note</th>
+                  <th className="py-3 px-3 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 font-medium">
+                {couponRequests.length === 0 ? (
+                  <tr>
+                    <td colSpan="5" className="py-8 text-center text-slate-400">
+                      No pending coupon requests right now.
+                    </td>
+                  </tr>
+                ) : (
+                  couponRequests.map((c) => {
+                    const isActive = c.couponStatus?.state === 'active';
+                    const targetUses = c.couponRequestedUses || c.couponUsageLimit || 10;
+                    return (
+                      <tr key={c._id} className="hover:bg-slate-50/60 transition">
+                        <td className="py-3 px-3 text-slate-500 whitespace-nowrap">
+                          {c.couponRequestedAt ? new Date(c.couponRequestedAt).toLocaleString() : '—'}
+                        </td>
+                        <td className="py-3 px-3">
+                          <span className="font-bold text-slate-900">{c.name}</span>
+                          <span className="block text-[10px] text-slate-500">
+                            {c.email} &bull; {c.phone}
+                          </span>
+                          <span className="mt-0.5 inline-block text-[10px] text-slate-500">
+                            {c.primaryPlatform}: {c.instagram || c.youtube || 'N/A'} &bull;{' '}
+                            <span className="font-mono font-bold text-slate-700">{c.creatorCode}</span>
+                          </span>
+                        </td>
+                        <td className="py-3 px-3">
+                          <span className="font-mono font-bold text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded text-[10.5px]">
+                            {c.couponCode || 'Not issued'}
+                          </span>
+                          <span className="block text-[10px] text-slate-500 mt-1">
+                            {c.couponStatus?.usedCount || 0} / {c.couponStatus?.usageLimit || c.couponUsageLimit || 0} uses &bull; {c.customerDiscountRate ?? 10}% off
+                          </span>
+                          <span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[9.5px] font-black uppercase tracking-wider ${
+                            isActive
+                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              : 'bg-rose-50 text-rose-700 border border-rose-200'
+                          }`}>
+                            {c.couponStatus?.label || c.couponStatus?.state || 'pending'}
+                          </span>
+                        </td>
+                        <td className="py-3 px-3">
+                          <span className="inline-flex items-center rounded-md bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-[10.5px] font-black text-indigo-700">
+                            {targetUses} total uses requested
+                          </span>
+                          {c.couponRequestReason && (
+                            <p className="mt-1 text-[11px] text-slate-600 max-w-xs">{c.couponRequestReason}</p>
+                          )}
+                        </td>
+                        <td className="py-3 px-3 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={couponReissuing}
+                              onClick={() => handleQuickApproveCoupon(c)}
+                              className="rounded-lg bg-slate-900 hover:bg-black text-white px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider transition disabled:opacity-50"
+                            >
+                              {isActive ? `Approve (${targetUses})` : 'Issue New'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openCreatorModal(c)}
+                              className="rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 px-3 py-1.5 text-[11px] font-bold uppercase transition"
+                            >
+                              Manage
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>
@@ -662,23 +897,43 @@ export default function CreatorsListPage() {
             {(selectedCreator.couponRequestStatus === 'pending' || (selectedCreator.couponStatus && selectedCreator.couponStatus.state !== 'active')) && (
               <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 space-y-2">
                 <p className="text-xs font-bold text-amber-900">
-                  Coupon is {selectedCreator.couponStatus?.label || selectedCreator.couponRequestReason || 'unavailable'}
+                  {selectedCreator.couponStatus?.state === 'active'
+                    ? `Coupon uses increase requested${selectedCreator.couponRequestedUses ? ` (${selectedCreator.couponRequestedUses} total uses)` : ''}`
+                    : `Coupon is ${selectedCreator.couponStatus?.label || selectedCreator.couponRequestReason || 'unavailable'}`}
                   {selectedCreator.couponRequestStatus === 'pending' ? ' · Request pending' : ''}
                 </p>
                 <p className="text-[11px] text-amber-800">
                   {selectedCreator.couponRequestStatus === 'pending'
-                    ? `${selectedCreator.name} asked for a new coupon${selectedCreator.couponRequestedAt ? ` on ${new Date(selectedCreator.couponRequestedAt).toLocaleString()}` : ''}. Approving creates a new code with the coupon uses below.`
+                    ? selectedCreator.couponStatus?.state === 'active'
+                      ? `${selectedCreator.name} requested to increase uses on ${selectedCreator.couponCode}${selectedCreator.couponRequestedUses ? ` to ${selectedCreator.couponRequestedUses}` : ''}${selectedCreator.couponRequestReason ? ` ("${selectedCreator.couponRequestReason}")` : ''}.`
+                      : `${selectedCreator.name} asked for a new coupon${selectedCreator.couponRequestedUses ? ` (${selectedCreator.couponRequestedUses} uses)` : ''}${selectedCreator.couponRequestedAt ? ` on ${new Date(selectedCreator.couponRequestedAt).toLocaleString()}` : ''}. Approving creates a new code with the coupon uses below.`
                     : 'This code cannot be used at checkout. Issuing a coupon creates a new code with the coupon uses below.'}
                 </p>
                 {selectedCreator.status === 'approved' && (
-                  <button
-                    type="button"
-                    disabled={couponReissuing}
-                    onClick={handleReissueCoupon}
-                    className="rounded-lg bg-slate-900 hover:bg-black text-white px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider disabled:opacity-50"
-                  >
-                    {couponReissuing ? 'Issuing...' : 'Approve new coupon'}
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={couponReissuing}
+                      onClick={() => handleReissueCoupon(selectedCreator.couponStatus?.state === 'active' ? 'increase' : 'reissue')}
+                      className="rounded-lg bg-slate-900 hover:bg-black text-white px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider disabled:opacity-50"
+                    >
+                      {couponReissuing
+                        ? 'Updating...'
+                        : selectedCreator.couponStatus?.state === 'active'
+                        ? `Approve & set ${selectedCreator.couponUsageLimit || 10} uses`
+                        : 'Approve new coupon'}
+                    </button>
+                    {selectedCreator.couponStatus?.state === 'active' && (
+                      <button
+                        type="button"
+                        disabled={couponReissuing}
+                        onClick={() => handleReissueCoupon('reissue')}
+                        className="rounded-lg border border-amber-300 bg-white hover:bg-amber-100 text-amber-900 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider disabled:opacity-50"
+                      >
+                        Issue new code instead
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
             )}

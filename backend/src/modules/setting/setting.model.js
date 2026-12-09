@@ -114,6 +114,9 @@ const settingSchema = new mongoose.Schema(
     customerOrderConfirmationEmail: { type: Boolean, default: true },
     customerOrderStatusEmail: { type: Boolean, default: true },
 
+    // 6b. Storefront Authentication Preferences
+    phoneLoginEnabled: { type: Boolean, default: true },
+
     // 7. Storefront Contact & Support Info
     contactPhone: { type: String, default: '+91 98765 43210 / +91 88000 11223' },
     contactPhoneHours: { type: String, default: 'Available Mon – Sat, 10:00 AM to 7:00 PM IST' },

@@ -11,6 +11,10 @@ const couponSchema = new mongoose.Schema(
     expiryDate: { type: Date, required: true },
     usageLimit: { type: Number, default: 0 },
     usedCount: { type: Number, default: 0 },
+    // Per-user usage cap: 0 = unlimited per user, 1 = once per user.
+    perUserLimit: { type: Number, min: 0 },
+    // When true, only users with no prior non-cancelled orders can use this coupon.
+    newUsersOnly: { type: Boolean, default: false },
     isActive: { type: Boolean, default: true },
     // Set on creator audience coupons, so a store coupon is never taken over by a creator.
     creator: { type: mongoose.Schema.Types.ObjectId, ref: 'Creator' },

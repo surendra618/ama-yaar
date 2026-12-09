@@ -202,6 +202,9 @@ async function updateDeliverySettings(data = {}) {
   if (data.customerOrderConfirmationEmail !== undefined) update.customerOrderConfirmationEmail = Boolean(data.customerOrderConfirmationEmail);
   if (data.customerOrderStatusEmail !== undefined) update.customerOrderStatusEmail = Boolean(data.customerOrderStatusEmail);
 
+  // 6b. Storefront Authentication Preferences
+  if (data.phoneLoginEnabled !== undefined) update.phoneLoginEnabled = Boolean(data.phoneLoginEnabled);
+
   const doc = await Setting.findOneAndUpdate(
     { key: 'delivery' },
     { $set: update },

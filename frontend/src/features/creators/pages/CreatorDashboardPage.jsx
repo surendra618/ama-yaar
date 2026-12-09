@@ -18,6 +18,8 @@ import {
   QrCode,
   DollarSign,
   ChevronRight,
+  ChevronDown,
+  ChevronUp,
   Eye,
 } from 'lucide-react';
 import api from '../../../lib/axios';
@@ -35,6 +37,13 @@ export default function CreatorDashboardPage() {
   const [copiedCode, setCopiedCode] = useState(false);
   const [couponRequesting, setCouponRequesting] = useState(false);
   const [couponRequestError, setCouponRequestError] = useState('');
+  const [couponRequestSuccess, setCouponRequestSuccess] = useState('');
+  const [showUsesRequestForm, setShowUsesRequestForm] = useState(false);
+  const [requestedUsesInput, setRequestedUsesInput] = useState('');
+  const [requestedUsesReason, setRequestedUsesReason] = useState('');
+  const INITIAL_VISIBLE_PRODUCTS = 6;
+  const VISIBLE_PRODUCTS_STEP = 6;
+  const [visibleProductCount, setVisibleProductCount] = useState(INITIAL_VISIBLE_PRODUCTS);
 
   // Payout Request State
   const [payoutModalOpen, setPayoutModalOpen] = useState(false);
@@ -127,6 +136,8 @@ export default function CreatorDashboardPage() {
   const payouts = data?.payouts || [];
   const featuredProducts = data?.featuredProducts || [];
   const sellableProducts = data?.sellableProducts || data?.promoProducts || [];
+  const visibleProducts = sellableProducts.slice(0, visibleProductCount);
+  const remainingProducts = Math.max(0, sellableProducts.length - visibleProducts.length);
   const hasAssignedProducts = featuredProducts.length > 0;
 
   const storeOrigin = window.location.origin;
@@ -147,20 +158,42 @@ export default function CreatorDashboardPage() {
   const couponNeedsRequest = creator?.status === 'approved' && couponStatus.state && couponStatus.state !== 'active';
   const couponRequestPending = couponStatus.requestStatus === 'pending';
 
-  const handleRequestCoupon = async () => {
+  const handleRequestCoupon = async (e) => {
+    if (e?.preventDefault) e.preventDefault();
     try {
       setCouponRequesting(true);
       setCouponRequestError('');
-      const res = await api.post('/creators/coupon-request');
+      setCouponRequestSuccess('');
+      const payload = {};
+      if (String(requestedUsesInput).trim() !== '') {
+        payload.requestedUses = Number(requestedUsesInput);
+      }
+      if (requestedUsesReason.trim()) {
+        payload.reason = requestedUsesReason.trim();
+      }
+      const res = await api.post('/creators/coupon-request', payload);
       setData((prev) => ({
         ...prev,
         couponStatus: res.data?.data?.couponStatus || prev?.couponStatus,
       }));
+      setShowUsesRequestForm(false);
+      setRequestedUsesInput('');
+      setRequestedUsesReason('');
+      setCouponRequestSuccess('Request sent to admin!');
     } catch (err) {
       setCouponRequestError(err.response?.data?.message || 'Failed to request a coupon.');
     } finally {
       setCouponRequesting(false);
     }
+  };
+
+  const openUsesRequestForm = () => {
+    const currentLimit = couponStatus.usageLimit || creator?.couponUsageLimit || 10;
+    setRequestedUsesInput(String(currentLimit + 10));
+    setRequestedUsesReason('');
+    setCouponRequestError('');
+    setCouponRequestSuccess('');
+    setShowUsesRequestForm(true);
   };
 
   const handleSaveBank = async (e) => {
@@ -217,20 +250,20 @@ export default function CreatorDashboardPage() {
   const statusBadgeClass = isApproved
     ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40'
     : isRejected || isSuspended
-    ? 'bg-rose-500/20 text-rose-400 border border-rose-500/40'
-    : 'bg-amber-500/20 text-amber-400 border border-amber-500/40';
+      ? 'bg-rose-500/20 text-rose-400 border border-rose-500/40'
+      : 'bg-amber-500/20 text-amber-400 border border-amber-500/40';
 
   const statusLabel =
     creator?.status === 'under_review'
       ? 'Under Review'
       : creator?.status === 'submitted'
-      ? 'Pending Review'
-      : creator?.status;
+        ? 'Pending Review'
+        : creator?.status;
 
   return (
     <div className="min-h-screen bg-[#0a0a0a] text-white py-8 sm:py-10 px-4 sm:px-6 lg:px-12 selection:bg-white selection:text-black">
       <div className="max-w-6xl mx-auto space-y-6">
-        
+
         {/* Top Header Bar */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-neutral-800/80 pb-5">
           <div>
@@ -239,13 +272,12 @@ export default function CreatorDashboardPage() {
               <span className="text-neutral-700">/</span>
               <span className="inline-flex items-center gap-1.5 font-medium text-neutral-200">
                 <span
-                  className={`h-1.5 w-1.5 rounded-full ${
-                    isApproved
-                      ? 'bg-emerald-400'
-                      : isRejected || isSuspended
+                  className={`h-1.5 w-1.5 rounded-full ${isApproved
+                    ? 'bg-emerald-400'
+                    : isRejected || isSuspended
                       ? 'bg-rose-400'
                       : 'bg-amber-400'
-                  }`}
+                    }`}
                 />
                 {statusLabel}
               </span>
@@ -380,297 +412,413 @@ export default function CreatorDashboardPage() {
         ) : (
           <>
 
-        {/* Tracking Code & Promo Assets Banner */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {/* Primary Tracking Link */}
-          <div className="rounded-2xl border border-neutral-800 bg-neutral-900/60 p-5 flex flex-col justify-between">
-            <div>
-              <span className="text-[10px] font-black uppercase tracking-widest text-neutral-400">
-                Your Unique Tracking Link (30-Day Attribution)
-              </span>
-              <div className="mt-2 flex items-center justify-between rounded-xl bg-black border border-neutral-800 px-3.5 py-2.5">
-                <span className="text-xs font-mono text-neutral-300 truncate mr-2">
-                  {primaryRefLink}
-                </span>
-                <button
-                  onClick={() => copyToClipboard(primaryRefLink, 'link')}
-                  className="inline-flex items-center gap-1 text-[11px] font-black uppercase text-white bg-neutral-800 hover:bg-neutral-700 px-2.5 py-1.5 rounded-lg transition shrink-0"
-                >
-                  {copiedLink ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
-                  {copiedLink ? 'Copied' : 'Copy'}
-                </button>
+            {/* Tracking Code & Promo Assets Banner */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {/* Primary Tracking Link */}
+              <div className="rounded-2xl border border-neutral-800 bg-neutral-900/60 p-5 flex flex-col justify-between">
+                <div>
+                  <span className="text-[10px] font-black uppercase tracking-widest text-neutral-400">
+                    Your Unique Tracking Link (30-Day Attribution)
+                  </span>
+                  <div className="mt-2 flex items-center justify-between rounded-xl bg-black border border-neutral-800 px-3.5 py-2.5">
+                    <span className="text-xs font-mono text-neutral-300 truncate mr-2">
+                      {primaryRefLink}
+                    </span>
+                    <button
+                      onClick={() => copyToClipboard(primaryRefLink, 'link')}
+                      className="inline-flex items-center gap-1 text-[11px] font-black uppercase text-white bg-neutral-800 hover:bg-neutral-700 px-2.5 py-1.5 rounded-lg transition shrink-0"
+                    >
+                      {copiedLink ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+                      {copiedLink ? 'Copied' : 'Copy'}
+                    </button>
+                  </div>
+                </div>
+                <p className="text-[10px] text-neutral-500 mt-3 font-medium">
+                  Share in your Instagram Bio, YouTube descriptions, or Story swipe-ups.
+                </p>
               </div>
-            </div>
-            <p className="text-[10px] text-neutral-500 mt-3 font-medium">
-              Share in your Instagram Bio, YouTube descriptions, or Story swipe-ups.
-            </p>
-          </div>
 
-          {/* Exclusive Coupon Code */}
-          <div className="rounded-2xl border border-neutral-800 bg-neutral-900/60 p-5 flex flex-col justify-between">
-            <div>
-              <span className="text-[10px] font-black uppercase tracking-widest text-neutral-400">
-                Audience Discount Code ({creator?.customerDiscountRate || 10}% Off for Buyers)
-              </span>
-              {couponNeedsRequest ? (
-                <div className="mt-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-3">
-                  <p className="text-xs font-bold text-amber-300">
-                    Your coupon is {couponStatus.label || couponStatus.state}.
-                  </p>
-                  {couponRequestPending ? (
-                    <p className="text-[11px] text-neutral-300 mt-1">
-                      Request pending. When admin approves it, you get a new coupon code and more uses.
-                    </p>
-                  ) : (
-                    <>
-                      <p className="text-[11px] text-neutral-400 mt-1">
-                        Ask admin for a new coupon. Approval sends a new code with {creator?.couponUsageLimit || 10} uses.
-                      </p>
+              {/* Exclusive Coupon Code */}
+              <div className="rounded-2xl border border-neutral-800 bg-neutral-900/60 p-5 flex flex-col justify-between">
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-black uppercase tracking-widest text-neutral-400">
+                      Audience Discount Code ({creator?.customerDiscountRate || 10}% Off for Buyers)
+                    </span>
+                    {!couponNeedsRequest && !couponRequestPending && !showUsesRequestForm && (
                       <button
                         type="button"
-                        onClick={handleRequestCoupon}
-                        disabled={couponRequesting}
-                        className="mt-3 inline-flex items-center rounded-lg bg-white text-black px-3 py-1.5 text-[11px] font-black uppercase tracking-wider disabled:opacity-50"
+                        onClick={openUsesRequestForm}
+                        className="inline-flex items-center gap-1 rounded-md border border-neutral-700 bg-neutral-800/80 hover:bg-neutral-700 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-amber-300 transition cursor-pointer shrink-0"
                       >
-                        {couponRequesting ? 'Requesting...' : 'Request coupon'}
+                        <ArrowUpRight className="h-3 w-3" />
+                        Request More Uses
                       </button>
+                    )}
+                  </div>
+                  {couponNeedsRequest ? (
+                    <div className="mt-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-3">
+                      <p className="text-xs font-bold text-amber-300">
+                        Your coupon is {couponStatus.label || couponStatus.state}.
+                      </p>
+                      {couponRequestPending ? (
+                        <p className="text-[11px] text-neutral-300 mt-1">
+                          Request pending{couponStatus.requestedUses ? ` (${couponStatus.requestedUses} uses requested)` : ''}. When admin approves it, you get a new coupon code and more uses.
+                        </p>
+                      ) : (
+                        <form onSubmit={handleRequestCoupon} className="mt-2 space-y-2.5">
+                          <p className="text-[11px] text-neutral-400">
+                            Ask admin for a new coupon and specify how many uses you need.
+                          </p>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <input
+                              type="number"
+                              min="1"
+                              value={requestedUsesInput}
+                              onChange={(e) => setRequestedUsesInput(e.target.value)}
+                              placeholder={`Uses (e.g. ${creator?.couponUsageLimit || 10})`}
+                              className="w-36 rounded-lg border border-neutral-700 bg-black px-2.5 py-1.5 text-xs text-white placeholder:text-neutral-500 focus:border-amber-400 focus:outline-none"
+                            />
+                            <button
+                              type="submit"
+                              disabled={couponRequesting}
+                              className="inline-flex items-center rounded-lg bg-white text-black px-3 py-1.5 text-[11px] font-black uppercase tracking-wider disabled:opacity-50 cursor-pointer"
+                            >
+                              {couponRequesting ? 'Requesting...' : 'Request coupon'}
+                            </button>
+                          </div>
+                        </form>
+                      )}
+                      {couponRequestError && (
+                        <p className="text-[11px] text-rose-400 mt-2">{couponRequestError}</p>
+                      )}
+                    </div>
+                  ) : (
+                    <>
+                      <div className="mt-2 flex items-center justify-between rounded-xl bg-black border border-neutral-800 px-3.5 py-2.5">
+                        <span className="text-xs font-mono font-black text-amber-400 tracking-wider">
+                          {creator?.couponCode || 'GENERATING'}
+                        </span>
+                        <button
+                          onClick={() => copyToClipboard(creator?.couponCode, 'code')}
+                          className="inline-flex items-center gap-1 text-[11px] font-black uppercase text-white bg-neutral-800 hover:bg-neutral-700 px-2.5 py-1.5 rounded-lg transition shrink-0 cursor-pointer"
+                        >
+                          {copiedCode ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+                          {copiedCode ? 'Copied' : 'Copy Code'}
+                        </button>
+                      </div>
+
+                      {couponRequestPending && (
+                        <div className="mt-2.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200 flex items-center gap-2">
+                          <Clock className="h-3.5 w-3.5 text-amber-400 shrink-0" />
+                          <span>
+                            Increase request pending
+                            {couponStatus.requestedUses ? ` (${couponStatus.requestedUses} total uses requested)` : ''} — awaiting admin approval.
+                          </span>
+                        </div>
+                      )}
+
+                      {!couponRequestPending && showUsesRequestForm && (
+                        <form onSubmit={handleRequestCoupon} className="mt-2.5 rounded-xl border border-neutral-700 bg-black/80 p-3 space-y-2.5">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[11px] font-bold text-white">Request Admin to Increase Uses</span>
+                            <span className="text-[10px] text-neutral-400">
+                              Current limit: {couponStatus.usageLimit || creator?.couponUsageLimit || 10}
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <input
+                              type="number"
+                              required
+                              min={(couponStatus.usageLimit || 0) + 1}
+                              value={requestedUsesInput}
+                              onChange={(e) => setRequestedUsesInput(e.target.value)}
+                              placeholder="New total uses (e.g. 25)"
+                              className="w-full rounded-lg border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-xs text-white placeholder:text-neutral-500 focus:border-amber-400 focus:outline-none"
+                            />
+                            <input
+                              type="text"
+                              value={requestedUsesReason}
+                              onChange={(e) => setRequestedUsesReason(e.target.value)}
+                              placeholder="Note for admin (optional)"
+                              maxLength={240}
+                              className="w-full rounded-lg border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-xs text-white placeholder:text-neutral-500 focus:border-amber-400 focus:outline-none"
+                            />
+                          </div>
+                          {couponRequestError && (
+                            <p className="text-[11px] text-rose-400">{couponRequestError}</p>
+                          )}
+                          <div className="flex items-center justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowUsesRequestForm(false);
+                                setCouponRequestError('');
+                              }}
+                              className="rounded-lg border border-neutral-700 px-3 py-1.5 text-[11px] font-bold text-neutral-300 hover:text-white cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="submit"
+                              disabled={couponRequesting}
+                              className="rounded-lg bg-amber-400 hover:bg-amber-300 text-black px-3 py-1.5 text-[11px] font-black uppercase tracking-wider disabled:opacity-50 cursor-pointer"
+                            >
+                              {couponRequesting ? 'Sending...' : 'Send Request'}
+                            </button>
+                          </div>
+                        </form>
+                      )}
+
+                      {couponRequestSuccess && !couponRequestPending && (
+                        <p className="text-[11px] text-emerald-400 mt-2">{couponRequestSuccess}</p>
+                      )}
                     </>
                   )}
-                  {couponRequestError && (
-                    <p className="text-[11px] text-rose-400 mt-2">{couponRequestError}</p>
-                  )}
                 </div>
+                <p className="text-[10px] text-neutral-500 mt-3 font-medium">
+                  {couponStatus.usageLimit > 0
+                    ? `${couponStatus.remaining ?? 0} of ${couponStatus.usageLimit} uses left. `
+                    : ''}
+                  Customers receive a discount at checkout. You earn {creator?.commissionRate ?? 10}% after the order is delivered and the return window ends.
+                </p>
+              </div>
+            </div>
+
+            {/* Performance Metric Cards */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="rounded-2xl border border-neutral-800 bg-neutral-900/40 p-5">
+                <span className="text-[10px] font-black uppercase tracking-widest text-neutral-500 block">Total Coupon Applied</span>
+                <p className="text-2xl font-black text-white mt-1">{(stats.couponsApplied || 0).toLocaleString('en-IN')}</p>
+              </div>
+              <div className="rounded-2xl border border-neutral-800 bg-neutral-900/40 p-5">
+                <span className="text-[10px] font-black uppercase tracking-widest text-neutral-500 block">Attributed Orders</span>
+                <p className="text-2xl font-black text-white mt-1">{stats.orders?.toLocaleString()}</p>
+              </div>
+              <div className="rounded-2xl border border-neutral-800 bg-neutral-900/40 p-5">
+                <span className="text-[10px] font-black uppercase tracking-widest text-neutral-500 block">Total Sales</span>
+                <p className="text-2xl font-black text-white mt-1">₹{stats.sales?.toLocaleString('en-IN')}</p>
+              </div>
+              <div className="rounded-2xl border border-neutral-800 bg-neutral-900/40 p-5">
+                <span className="text-[10px] font-black uppercase tracking-widest text-neutral-500 block">Conversion Rate</span>
+                <p className="text-2xl font-black text-white mt-1">{stats.conversionRate}</p>
+              </div>
+            </div>
+
+            {/* Wallet & Commission Ledger Breakdown */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="rounded-2xl border border-amber-500/40 bg-neutral-900/90 p-5 shadow-inner">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-black uppercase tracking-widest text-amber-400">Available Wallet</span>
+                  <span className="text-[9px] font-bold uppercase px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300">Ready</span>
+                </div>
+                <p className="text-2xl font-black text-amber-400 mt-1">₹{(wallet.available || 0).toLocaleString('en-IN')}</p>
+                <p className="text-[11px] text-neutral-400 mt-2">Minimum payout ₹{minPayoutAmount.toLocaleString('en-IN')}</p>
+                <p className="text-[10px] text-neutral-500 mt-1">Earned after delivery and the return window. Minimum payout is ₹{minPayoutAmount.toLocaleString('en-IN')}.</p>
+                {(wallet.available || 0) < 0 && (
+                  <p className="text-[10px] text-rose-400 mt-1">An order you were already paid for was returned. This amount comes off your next earnings.</p>
+                )}
+              </div>
+
+              <div className="rounded-2xl border border-neutral-800 bg-neutral-900/40 p-5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-black uppercase tracking-widest text-neutral-400">Not earned yet</span>
+                  <span className="text-[9px] font-bold uppercase px-2 py-0.5 rounded-full bg-neutral-800 text-neutral-300">Held</span>
+                </div>
+                <p className="text-2xl font-black text-neutral-200 mt-1">₹{(wallet.pending || 0).toLocaleString('en-IN')}</p>
+                <p className="text-[10px] text-neutral-500 mt-1">Held until the order is delivered and the return window ends</p>
+              </div>
+
+              <div className="rounded-2xl border border-neutral-800 bg-neutral-900/40 p-5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-black uppercase tracking-widest text-emerald-400">Total Paid Out</span>
+                  <span className="text-[9px] font-bold uppercase px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400">Completed</span>
+                </div>
+                <p className="text-2xl font-black text-emerald-400 mt-1">₹{(wallet.paid || 0).toLocaleString('en-IN')}</p>
+                <p className="text-[10px] text-neutral-500 mt-1">Successfully transferred to bank/UPI</p>
+              </div>
+
+              <div className="rounded-2xl border border-neutral-800 bg-neutral-900/40 p-5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-black uppercase tracking-widest text-neutral-500">Reversed</span>
+                  <span className="text-[9px] font-bold uppercase px-2 py-0.5 rounded-full bg-neutral-800 text-neutral-400">Adjusted</span>
+                </div>
+                <p className="text-2xl font-black text-neutral-400 mt-1">₹{(wallet.reversed || 0).toLocaleString('en-IN')}</p>
+                <p className="text-[10px] text-neutral-500 mt-1">From cancelled orders or refunds</p>
+              </div>
+            </div>
+
+            {/* Products this creator can sell, with per-product results */}
+            <div className="rounded-2xl border border-neutral-800 bg-neutral-900/40 p-6 space-y-4">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-black uppercase tracking-wider text-white">
+                    {hasAssignedProducts ? 'Your assigned products' : 'Products you can sell'}
+                  </h3>
+                  <p className="text-xs text-neutral-400 mt-0.5">
+                    {hasAssignedProducts
+                      ? 'These are the products admin assigned to you. Orders, units, sales, and commission are recorded for each one.'
+                      : 'No products are assigned yet, so you can promote the catalog. Sales are still recorded per product.'}
+                  </p>
+                </div>
+              </div>
+
+              {sellableProducts.length === 0 ? (
+                <p className="text-xs text-neutral-500 py-6 text-center">No products available yet.</p>
               ) : (
-                <div className="mt-2 flex items-center justify-between rounded-xl bg-black border border-neutral-800 px-3.5 py-2.5">
-                  <span className="text-xs font-mono font-black text-amber-400 tracking-wider">
-                    {creator?.couponCode || 'GENERATING'}
-                  </span>
-                  <button
-                    onClick={() => copyToClipboard(creator?.couponCode, 'code')}
-                    className="inline-flex items-center gap-1 text-[11px] font-black uppercase text-white bg-neutral-800 hover:bg-neutral-700 px-2.5 py-1.5 rounded-lg transition shrink-0"
-                  >
-                    {copiedCode ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
-                    {copiedCode ? 'Copied' : 'Copy Code'}
-                  </button>
-                </div>
-              )}
-            </div>
-            <p className="text-[10px] text-neutral-500 mt-3 font-medium">
-              {couponStatus.usageLimit > 0
-                ? `${couponStatus.remaining ?? 0} of ${couponStatus.usageLimit} uses left. `
-                : ''}
-              Customers receive a discount at checkout. You earn {creator?.commissionRate ?? 10}% after the order is delivered and the return window ends.
-            </p>
-          </div>
-        </div>
+                <>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs text-neutral-300 min-w-[640px]">
+                      <thead className="text-[10px] uppercase tracking-wider text-neutral-500 border-b border-neutral-800">
+                        <tr>
+                          <th className="py-2 pr-3 font-bold">Product</th>
+                          <th className="py-2 px-3 font-bold">Orders</th>
+                          <th className="py-2 px-3 font-bold">Units</th>
+                          <th className="py-2 px-3 font-bold">Sales</th>
+                          <th className="py-2 px-3 font-bold">Commission</th>
+                          <th className="py-2 pl-3 font-bold text-right">Link</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-neutral-800">
+                        {visibleProducts.map((p) => {
+                          const productLink = `${storeOrigin}/products/${p.slug}?ref=${creator?.creatorCode}`;
+                          return (
+                            <tr key={p._id}>
+                              <td className="py-2.5 pr-3">
+                                <div className="flex items-center gap-2.5">
+                                  <img
+                                    src={getMediaUrl(p.images?.[0])}
+                                    alt=""
+                                    className="h-10 w-10 rounded-lg object-cover bg-neutral-900"
+                                  />
+                                  <div className="min-w-0">
+                                    <p className="font-bold text-white truncate max-w-[220px]">{p.name}</p>
+                                    <p className="text-[10px] text-neutral-500">₹{p.price}</p>
+                                  </div>
+                                </div>
+                              </td>
+                              <td className="py-2.5 px-3 font-bold text-white">{p.orders || 0}</td>
+                              <td className="py-2.5 px-3">{p.units || 0}</td>
+                              <td className="py-2.5 px-3">₹{(p.sales || 0).toLocaleString('en-IN')}</td>
+                              <td className="py-2.5 px-3 text-emerald-400 font-bold">₹{(p.commission || 0).toLocaleString('en-IN')}</td>
+                              <td className="py-2.5 pl-3 text-right">
+                                <button
+                                  type="button"
+                                  onClick={() => copyToClipboard(productLink, 'code')}
+                                  className="inline-flex items-center gap-1 rounded-md border border-neutral-700 bg-neutral-900 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-neutral-200 hover:text-white"
+                                >
+                                  <Copy className="h-3 w-3" />
+                                  Copy
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
 
-        {/* Performance Metric Cards */}
-        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-4">
-          <div className="rounded-2xl border border-neutral-800 bg-neutral-900/40 p-5">
-            <span className="text-[10px] font-black uppercase tracking-widest text-neutral-500 block">Total Clicks</span>
-            <p className="text-2xl font-black text-white mt-1">{stats.clicks?.toLocaleString()}</p>
-          </div>
-          <div className="rounded-2xl border border-neutral-800 bg-neutral-900/40 p-5">
-            <span className="text-[10px] font-black uppercase tracking-widest text-neutral-500 block">Attributed Orders</span>
-            <p className="text-2xl font-black text-white mt-1">{stats.orders?.toLocaleString()}</p>
-          </div>
-          <div className="rounded-2xl border border-neutral-800 bg-neutral-900/40 p-5">
-            <span className="text-[10px] font-black uppercase tracking-widest text-neutral-500 block">Total Sales</span>
-            <p className="text-2xl font-black text-white mt-1">₹{stats.sales?.toLocaleString('en-IN')}</p>
-          </div>
-          <div className="rounded-2xl border border-neutral-800 bg-neutral-900/40 p-5">
-            <span className="text-[10px] font-black uppercase tracking-widest text-neutral-500 block">Conversion Rate</span>
-            <p className="text-2xl font-black text-white mt-1">{stats.conversionRate}</p>
-          </div>
-          <div className="rounded-2xl border border-neutral-800 bg-neutral-900/40 p-5">
-            <span className="text-[10px] font-black uppercase tracking-widest text-neutral-500 block">Total Coupon Applied</span>
-            <p className="text-2xl font-black text-white mt-1">{(stats.couponsApplied || 0).toLocaleString('en-IN')}</p>
-          </div>
-        </div>
-
-        {/* Wallet & Commission Ledger Breakdown */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="rounded-2xl border border-amber-500/40 bg-neutral-900/90 p-5 shadow-inner">
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-black uppercase tracking-widest text-amber-400">Available Wallet</span>
-              <span className="text-[9px] font-bold uppercase px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300">Ready</span>
-            </div>
-            <p className="text-2xl font-black text-amber-400 mt-1">₹{(wallet.available || 0).toLocaleString('en-IN')}</p>
-            <p className="text-[11px] text-neutral-400 mt-2">Minimum payout ₹{minPayoutAmount.toLocaleString('en-IN')}</p>
-            <p className="text-[10px] text-neutral-500 mt-1">Earned after delivery and the return window. Minimum payout is ₹{minPayoutAmount.toLocaleString('en-IN')}.</p>
-            {(wallet.available || 0) < 0 && (
-              <p className="text-[10px] text-rose-400 mt-1">An order you were already paid for was returned. This amount comes off your next earnings.</p>
-            )}
-          </div>
-
-          <div className="rounded-2xl border border-neutral-800 bg-neutral-900/40 p-5">
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-black uppercase tracking-widest text-neutral-400">Not earned yet</span>
-              <span className="text-[9px] font-bold uppercase px-2 py-0.5 rounded-full bg-neutral-800 text-neutral-300">Held</span>
-            </div>
-            <p className="text-2xl font-black text-neutral-200 mt-1">₹{(wallet.pending || 0).toLocaleString('en-IN')}</p>
-            <p className="text-[10px] text-neutral-500 mt-1">Held until the order is delivered and the return window ends</p>
-          </div>
-
-          <div className="rounded-2xl border border-neutral-800 bg-neutral-900/40 p-5">
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-black uppercase tracking-widest text-emerald-400">Total Paid Out</span>
-              <span className="text-[9px] font-bold uppercase px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400">Completed</span>
-            </div>
-            <p className="text-2xl font-black text-emerald-400 mt-1">₹{(wallet.paid || 0).toLocaleString('en-IN')}</p>
-            <p className="text-[10px] text-neutral-500 mt-1">Successfully transferred to bank/UPI</p>
-          </div>
-
-          <div className="rounded-2xl border border-neutral-800 bg-neutral-900/40 p-5">
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-black uppercase tracking-widest text-neutral-500">Reversed</span>
-              <span className="text-[9px] font-bold uppercase px-2 py-0.5 rounded-full bg-neutral-800 text-neutral-400">Adjusted</span>
-            </div>
-            <p className="text-2xl font-black text-neutral-400 mt-1">₹{(wallet.reversed || 0).toLocaleString('en-IN')}</p>
-            <p className="text-[10px] text-neutral-500 mt-1">From cancelled orders or refunds</p>
-          </div>
-        </div>
-
-        {/* Products this creator can sell, with per-product results */}
-        <div className="rounded-2xl border border-neutral-800 bg-neutral-900/40 p-6 space-y-4">
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <h3 className="text-sm font-black uppercase tracking-wider text-white">
-                {hasAssignedProducts ? 'Your assigned products' : 'Products you can sell'}
-              </h3>
-              <p className="text-xs text-neutral-400 mt-0.5">
-                {hasAssignedProducts
-                  ? 'These are the products admin assigned to you. Orders, units, sales, and commission are recorded for each one.'
-                  : 'No products are assigned yet, so you can promote the catalog. Sales are still recorded per product.'}
-              </p>
-            </div>
-          </div>
-
-          {sellableProducts.length === 0 ? (
-            <p className="text-xs text-neutral-500 py-6 text-center">No products available yet.</p>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs text-neutral-300 min-w-[640px]">
-                <thead className="text-[10px] uppercase tracking-wider text-neutral-500 border-b border-neutral-800">
-                  <tr>
-                    <th className="py-2 pr-3 font-bold">Product</th>
-                    <th className="py-2 px-3 font-bold">Orders</th>
-                    <th className="py-2 px-3 font-bold">Units</th>
-                    <th className="py-2 px-3 font-bold">Sales</th>
-                    <th className="py-2 px-3 font-bold">Commission</th>
-                    <th className="py-2 pl-3 font-bold text-right">Link</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-neutral-800">
-                  {sellableProducts.map((p) => {
-                    const productLink = `${storeOrigin}/products/${p.slug}?ref=${creator?.creatorCode}`;
-                    return (
-                      <tr key={p._id}>
-                        <td className="py-2.5 pr-3">
-                          <div className="flex items-center gap-2.5">
-                            <img
-                              src={getMediaUrl(p.images?.[0])}
-                              alt=""
-                              className="h-10 w-10 rounded-lg object-cover bg-neutral-900"
-                            />
-                            <div className="min-w-0">
-                              <p className="font-bold text-white truncate max-w-[220px]">{p.name}</p>
-                              <p className="text-[10px] text-neutral-500">₹{p.price}</p>
-                            </div>
-                          </div>
-                        </td>
-                        <td className="py-2.5 px-3 font-bold text-white">{p.orders || 0}</td>
-                        <td className="py-2.5 px-3">{p.units || 0}</td>
-                        <td className="py-2.5 px-3">₹{(p.sales || 0).toLocaleString('en-IN')}</td>
-                        <td className="py-2.5 px-3 text-emerald-400 font-bold">₹{(p.commission || 0).toLocaleString('en-IN')}</td>
-                        <td className="py-2.5 pl-3 text-right">
+                  {sellableProducts.length > INITIAL_VISIBLE_PRODUCTS && (
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-neutral-800/80">
+                      <span className="text-[11px] text-neutral-400">
+                        Showing {visibleProducts.length} of {sellableProducts.length} products
+                      </span>
+                      <div className="flex items-center gap-2">
+                        {visibleProductCount > INITIAL_VISIBLE_PRODUCTS && (
                           <button
                             type="button"
-                            onClick={() => copyToClipboard(productLink, 'code')}
-                            className="inline-flex items-center gap-1 rounded-md border border-neutral-700 bg-neutral-900 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-neutral-200 hover:text-white"
+                            onClick={() => setVisibleProductCount(INITIAL_VISIBLE_PRODUCTS)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-neutral-300 hover:text-white hover:border-neutral-500 transition cursor-pointer"
                           >
-                            <Copy className="h-3 w-3" />
-                            Copy
+                            <ChevronUp className="h-3.5 w-3.5" />
+                            Show Less
                           </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+                        )}
+                        {remainingProducts > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setVisibleProductCount((prev) => prev + VISIBLE_PRODUCTS_STEP)}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-700 bg-white text-black px-3.5 py-1.5 text-[11px] font-black uppercase tracking-wider hover:bg-neutral-200 transition cursor-pointer"
+                          >
+                            <ChevronDown className="h-3.5 w-3.5" />
+                            Show More ({Math.min(VISIBLE_PRODUCTS_STEP, remainingProducts)} more)
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
             </div>
-          )}
-        </div>
 
-        {/* Two-Column: Attributed Orders & Payout History */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* Attributed Orders */}
-          <div className="lg:col-span-7 rounded-2xl border border-neutral-800 bg-neutral-900/40 p-6 space-y-4">
-            <h3 className="text-sm font-black uppercase tracking-wider text-white">
-              Recent Attributed Commissions
-            </h3>
-            {transactions.length === 0 ? (
-              <p className="text-xs text-neutral-500 py-6 text-center">No orders recorded yet. Share your link to start earning!</p>
-            ) : (
-              <div className="space-y-2.5">
-                {transactions.map((tx) => (
-                  <div key={tx._id} className="flex items-center justify-between rounded-xl border border-neutral-800 bg-black/50 p-3.5">
-                    <div>
-                      <p className="text-xs font-bold text-white">Order #{tx.orderNumber || 'AMY'}</p>
-                      <p className="text-[10px] text-neutral-400 mt-0.5">
-                        Sale: ₹{tx.eligibleOrderValue} &bull; Rate: {tx.commissionRate}%
-                      </p>
-                    </div>
-                    <div className="text-right">
-                      <span className={`text-xs font-black block ${tx.status === 'available' ? 'text-emerald-400' : 'text-neutral-300'}`}>
-                        +₹{tx.commissionAmount}
-                      </span>
-                      <span className="text-[9px] font-bold uppercase text-neutral-500">
-                        {tx.status === 'available'
-                          ? 'Earned'
-                          : tx.availableAt
-                            ? `Not earned · ${new Date(tx.availableAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}`
-                            : 'Not earned · awaiting delivery'}
-                      </span>
-                    </div>
+            {/* Two-Column: Attributed Orders & Payout History */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              {/* Attributed Orders */}
+              <div className="lg:col-span-7 rounded-2xl border border-neutral-800 bg-neutral-900/40 p-6 space-y-4">
+                <h3 className="text-sm font-black uppercase tracking-wider text-white">
+                  Recent Attributed Commissions
+                </h3>
+                {transactions.length === 0 ? (
+                  <p className="text-xs text-neutral-500 py-6 text-center">No orders recorded yet. Share your link to start earning!</p>
+                ) : (
+                  <div className="space-y-2.5">
+                    {transactions.map((tx) => (
+                      <div key={tx._id} className="flex items-center justify-between rounded-xl border border-neutral-800 bg-black/50 p-3.5">
+                        <div>
+                          <p className="text-xs font-bold text-white">Order #{tx.orderNumber || 'AMY'}</p>
+                          <p className="text-[10px] text-neutral-400 mt-0.5">
+                            Sale: ₹{tx.eligibleOrderValue} &bull; Rate: {tx.commissionRate}%
+                          </p>
+                        </div>
+                        <div className="text-right">
+                          <span className={`text-xs font-black block ${tx.status === 'available' ? 'text-emerald-400' : 'text-neutral-300'}`}>
+                            +₹{tx.commissionAmount}
+                          </span>
+                          <span className="text-[9px] font-bold uppercase text-neutral-500">
+                            {tx.status === 'available'
+                              ? 'Earned'
+                              : tx.availableAt
+                                ? `Not earned · ${new Date(tx.availableAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}`
+                                : 'Not earned · awaiting delivery'}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
                   </div>
-                ))}
+                )}
               </div>
-            )}
-          </div>
 
-          {/* Payout History */}
-          <div className="lg:col-span-5 rounded-2xl border border-neutral-800 bg-neutral-900/40 p-6 space-y-4">
-            <h3 className="text-sm font-black uppercase tracking-wider text-white">
-              Payout Requests
-            </h3>
-            {payouts.length === 0 ? (
-              <p className="text-xs text-neutral-500 py-6 text-center">No payout requests submitted yet.</p>
-            ) : (
-              <div className="space-y-2.5">
-                {payouts.map((py) => (
-                  <div key={py._id} className="flex items-center justify-between rounded-xl border border-neutral-800 bg-black/50 p-3.5">
-                    <div>
-                      <p className="text-xs font-bold text-white">₹{py.amount?.toLocaleString('en-IN')}</p>
-                      <p className="text-[10px] text-neutral-400 mt-0.5">
-                        {new Date(py.createdAt).toLocaleDateString()}
-                      </p>
-                    </div>
-                    <div className="text-right">
-                      <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${
-                        py.status === 'paid' ? 'bg-emerald-500/20 text-emerald-400' :
-                        py.status === 'requested' ? 'bg-amber-500/20 text-amber-400' :
-                        'bg-neutral-800 text-neutral-400'
-                      }`}>
-                        {py.status}
-                      </span>
-                    </div>
+              {/* Payout History */}
+              <div className="lg:col-span-5 rounded-2xl border border-neutral-800 bg-neutral-900/40 p-6 space-y-4">
+                <h3 className="text-sm font-black uppercase tracking-wider text-white">
+                  Payout Requests
+                </h3>
+                {payouts.length === 0 ? (
+                  <p className="text-xs text-neutral-500 py-6 text-center">No payout requests submitted yet.</p>
+                ) : (
+                  <div className="space-y-2.5">
+                    {payouts.map((py) => (
+                      <div key={py._id} className="flex items-center justify-between rounded-xl border border-neutral-800 bg-black/50 p-3.5">
+                        <div>
+                          <p className="text-xs font-bold text-white">₹{py.amount?.toLocaleString('en-IN')}</p>
+                          <p className="text-[10px] text-neutral-400 mt-0.5">
+                            {new Date(py.createdAt).toLocaleDateString()}
+                          </p>
+                        </div>
+                        <div className="text-right">
+                          <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${py.status === 'paid' ? 'bg-emerald-500/20 text-emerald-400' :
+                            py.status === 'requested' ? 'bg-amber-500/20 text-amber-400' :
+                              'bg-neutral-800 text-neutral-400'
+                            }`}>
+                            {py.status}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
                   </div>
-                ))}
+                )}
               </div>
-            )}
-          </div>
-        </div>
+            </div>
           </>
         )}
 

@@ -22,11 +22,12 @@ import { signInWithGoogle, isConfigured as isFirebaseConfigured, sendFirebasePho
 export default function AuthPopupModal({ isOpen, onClose, onSuccess }) {
   const dispatch = useDispatch();
 
-  // Environment-driven toggle for Phone Login (Default: false because SMS OTP service is pending)
-  const isPhoneLoginEnabled = import.meta.env.VITE_ENABLE_PHONE_LOGIN === 'true';
+  // Admin-configurable toggle for Phone Login (falls back to env default until settings load)
+  const defaultPhoneLogin = import.meta.env.VITE_ENABLE_PHONE_LOGIN === 'true';
+  const [isPhoneLoginEnabled, setIsPhoneLoginEnabled] = useState(defaultPhoneLogin);
 
   // Mode: 'email' | 'phone'
-  const [authMode, setAuthMode] = useState(isPhoneLoginEnabled ? 'phone' : 'email');
+  const [authMode, setAuthMode] = useState(defaultPhoneLogin ? 'phone' : 'email');
 
   // Step state: 'input' (email or phone + captcha) | 'otp' (verify OTP + name + pwd)
   const [step, setStep] = useState('input');
@@ -60,6 +61,24 @@ export default function AuthPopupModal({ isOpen, onClose, onSuccess }) {
   const confirmationResultRef = useRef(null);
 
   useEffect(() => {
+    let active = true;
+    api
+      .get('/settings/delivery', { skipLoader: true, skipErrorToast: true })
+      .then((res) => {
+        if (!active) return;
+        const enabled = res.data?.data?.phoneLoginEnabled;
+        if (typeof enabled === 'boolean') {
+          setIsPhoneLoginEnabled(enabled);
+          setAuthMode(enabled ? 'phone' : 'email');
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [isOpen]);
+
+  useEffect(() => {
     if (isOpen) {
       confirmationResultRef.current = null;
       setAuthMode(isPhoneLoginEnabled ? 'phone' : 'email');
@@ -85,7 +104,7 @@ export default function AuthPopupModal({ isOpen, onClose, onSuccess }) {
       setPhonePromptSource('email');
       setPendingAuthUser(null);
     }
-  }, [isOpen, isPhoneLoginEnabled]);
+  }, [isOpen]);
 
   useEffect(() => {
     let timer;

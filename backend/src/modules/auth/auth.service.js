@@ -80,22 +80,22 @@ async function register({ name, email, password, phone, role = 'customer' }) {
   await Cart.create({ user: user._id, items: [] }).catch(() => {});
   await Wishlist.create({ user: user._id, products: [] }).catch(() => {});
 
-  // Send branded Welcome Email to Customer
-  trySendWelcomeEmail(user);
-
-  // Notify Admins about new registration with styled template
-  notifyAdmins({
-    event: 'newUser',
-    subject: `New User Registered: ${user.name}`,
-    html: newUserTemplate({
-      name: user.name,
-      email: user.email,
-      phone: user.phone,
-      role: user.role,
-      viewUrl: `${env.adminUrl}/customers`,
+  // Send branded Welcome Email & notify admins (awaited so serverless runtimes don't freeze before SMTP finishes)
+  await Promise.allSettled([
+    trySendWelcomeEmail(user),
+    notifyAdmins({
+      event: 'newUser',
+      subject: `New User Registered: ${user.name}`,
+      html: newUserTemplate({
+        name: user.name,
+        email: user.email,
+        phone: user.phone,
+        role: user.role,
+        viewUrl: `${env.adminUrl}/customers`,
+      }),
+      text: `New user registration: ${user.name} (${user.email}, ${user.phone || 'no phone'})`,
     }),
-    text: `New user registration: ${user.name} (${user.email}, ${user.phone || 'no phone'})`,
-  }).catch(() => {});
+  ]);
 
   const isMainAdmin = user.isSuperAdmin || (user.email && user.email.toLowerCase() === (env.adminSeed.email || '').toLowerCase());
   const tokenPayload = { id: user._id, role: user.role, email: user.email, name: user.name, isSuperAdmin: isMainAdmin };
@@ -238,7 +238,7 @@ async function resetPassword({ email, newPassword }) {
   user.password = await bcrypt.hash(newPassword, salt);
   await user.save();
 
-  sendEmail({
+  await sendEmail({
     to: user.email,
     subject: 'Your AMA-YAAR password was changed',
     html: `
@@ -286,27 +286,28 @@ async function quickLogin({ email, phone, name, password }) {
     await Cart.create({ user: user._id, items: [] }).catch(() => {});
     await Wishlist.create({ user: user._id, products: [] }).catch(() => {});
 
-    // Send Welcome Email to Customer if real email is present
-    trySendWelcomeEmail(user);
-
-    notifyAdmins({
-      event: 'newUser',
-      subject: `New User Joined (Quick Login): ${user.name}`,
-      html: `
-        <div style="font-family:sans-serif;max-width:540px;margin:auto;border:1px solid #e2e8f0;border-radius:8px;padding:24px;background:#ffffff">
-          <h2 style="color:#4f46e5;margin-top:0">🎉 New User via Quick Login</h2>
-          <div style="background:#f8fafc;border-left:4px solid #4f46e5;padding:12px 16px;margin:16px 0;border-radius:4px">
-            <p style="margin:4px 0"><strong>Name:</strong> ${user.name}</p>
-            <p style="margin:4px 0"><strong>Email:</strong> ${user.email}</p>
-            <p style="margin:4px 0"><strong>Phone:</strong> ${user.phone || 'N/A'}</p>
+    // Send Welcome Email & notify admins (awaited so serverless runtimes complete SMTP delivery)
+    await Promise.allSettled([
+      trySendWelcomeEmail(user),
+      notifyAdmins({
+        event: 'newUser',
+        subject: `New User Joined (Quick Login): ${user.name}`,
+        html: `
+          <div style="font-family:sans-serif;max-width:540px;margin:auto;border:1px solid #e2e8f0;border-radius:8px;padding:24px;background:#ffffff">
+            <h2 style="color:#4f46e5;margin-top:0">🎉 New User via Quick Login</h2>
+            <div style="background:#f8fafc;border-left:4px solid #4f46e5;padding:12px 16px;margin:16px 0;border-radius:4px">
+              <p style="margin:4px 0"><strong>Name:</strong> ${user.name}</p>
+              <p style="margin:4px 0"><strong>Email:</strong> ${user.email}</p>
+              <p style="margin:4px 0"><strong>Phone:</strong> ${user.phone || 'N/A'}</p>
+            </div>
+            <a href="${env.adminUrl}/customers" style="display:inline-block;padding:10px 18px;background:#4f46e5;color:#ffffff;text-decoration:none;border-radius:6px;font-weight:600;font-size:13px">
+              View Customers
+            </a>
           </div>
-          <a href="${env.adminUrl}/customers" style="display:inline-block;padding:10px 18px;background:#4f46e5;color:#ffffff;text-decoration:none;border-radius:6px;font-weight:600;font-size:13px">
-            View Customers
-          </a>
-        </div>
-      `,
-      text: `New user via Quick Login: ${user.name} (${user.email}, ${user.phone || 'no phone'})`,
-    }).catch(() => {});
+        `,
+        text: `New user via Quick Login: ${user.name} (${user.email}, ${user.phone || 'no phone'})`,
+      }),
+    ]);
   } else {
     let updated = false;
     if (name && name.trim()) {
@@ -347,7 +348,15 @@ async function quickLogin({ email, phone, name, password }) {
   return { user: sanitizedUser, accessToken, refreshToken, needsPhone, needsEmail };
 }
 
+async function assertPhoneLoginEnabled() {
+  const settings = await Setting.findOne({ key: 'delivery' }).select('phoneLoginEnabled').lean();
+  if (settings?.phoneLoginEnabled === false) {
+    throw new ApiError(403, 'Mobile number login is currently disabled. Please sign in with Email or Google.');
+  }
+}
+
 async function phoneLogin({ phone, name, password, firebaseUid, idToken }) {
+  await assertPhoneLoginEnabled();
   if (!phone) {
     throw new ApiError(400, 'Mobile phone number is required');
   }
@@ -435,6 +444,7 @@ async function sendOtp({ phone, email }) {
   }
 
   // Phone OTP flow
+  await assertPhoneLoginEnabled();
   const cleanPhone = phone.replace(/\D/g, '').slice(-10);
   if (cleanPhone.length < 10) {
     throw new ApiError(400, 'Please enter a valid 10-digit mobile number');
@@ -517,21 +527,22 @@ async function googleLogin({ email, name, avatar, googleId, phone }) {
     await Cart.create({ user: user._id, items: [] }).catch(() => {});
     await Wishlist.create({ user: user._id, products: [] }).catch(() => {});
 
-    // Send Welcome Email to Customer if real email is present
-    trySendWelcomeEmail(user);
-
-    notifyAdmins({
-      event: 'newUser',
-      subject: `New User Joined via Google: ${user.name}`,
-      html: newUserTemplate({
-        name: user.name,
-        email: user.email,
-        phone: user.phone || 'Google Sign-In',
-        role: user.role,
-        viewUrl: `${env.adminUrl}/customers`,
+    // Send Welcome Email & notify admins (awaited so serverless runtimes complete SMTP delivery)
+    await Promise.allSettled([
+      trySendWelcomeEmail(user),
+      notifyAdmins({
+        event: 'newUser',
+        subject: `New User Joined via Google: ${user.name}`,
+        html: newUserTemplate({
+          name: user.name,
+          email: user.email,
+          phone: user.phone || 'Google Sign-In',
+          role: user.role,
+          viewUrl: `${env.adminUrl}/customers`,
+        }),
+        text: `New user via Google: ${user.name} (${user.email})`,
       }),
-      text: `New user via Google: ${user.name} (${user.email})`,
-    }).catch(() => {});
+    ]);
   } else {
     let updated = false;
     if (googleId && !user.googleId) {

@@ -4,6 +4,7 @@ const Cart = require('../cart/cart.model');
 const Product = require('../product/product.model');
 const Address = require('../address/address.model');
 const Coupon = require('../coupon/coupon.model');
+const couponService = require('../coupon/coupon.service');
 const Payment = require('../payment/payment.model');
 const Notification = require('../notification/notification.model');
 const User = require('../user/user.model');
@@ -28,27 +29,12 @@ const {
   attributeOrderCommission,
   confirmOrderCommission,
   reverseOrderCommission,
-  isOwnCreatorCoupon,
 } = require('../creator/creator.service');
 
 // Check a cart coupon again at the moment the order is placed: it may have expired,
 // run out of uses or stopped qualifying since it was added to the cart.
 async function assertCouponUsable(coupon, { subtotal, userId }) {
-  const label = `Coupon ${coupon.code}`;
-  const now = new Date();
-  if (!coupon.isActive) throw new ApiError(400, `${label} is no longer active. Remove it to continue.`);
-  if ((coupon.startDate && new Date(coupon.startDate) > now) || (coupon.expiryDate && new Date(coupon.expiryDate) < now)) {
-    throw new ApiError(400, `${label} has expired. Remove it to continue.`);
-  }
-  if (coupon.usageLimit > 0 && coupon.usedCount >= coupon.usageLimit) {
-    throw new ApiError(400, `${label} has reached its usage limit. Remove it to continue.`);
-  }
-  if (coupon.minOrderValue && subtotal < coupon.minOrderValue) {
-    throw new ApiError(400, `${label} needs a minimum order of ₹${coupon.minOrderValue}.`);
-  }
-  if (await isOwnCreatorCoupon(userId, coupon.code)) {
-    throw new ApiError(400, 'You cannot use your own creator coupon. Remove it to continue.');
-  }
+  return couponService.assertCouponEligible(coupon, { userId, subtotal, checkMinOrder: true });
 }
 
 // Use up one of the coupon's uses, only while uses remain. Returns false if none are left.

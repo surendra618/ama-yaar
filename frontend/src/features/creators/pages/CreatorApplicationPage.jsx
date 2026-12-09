@@ -14,6 +14,17 @@ import api from '../../../lib/axios';
 
 const PENDING_APP_KEY = 'ay_pending_creator_application';
 
+const isPlaceholderEmail = (email) => {
+  if (!email || typeof email !== 'string') return true;
+  const normalized = email.trim().toLowerCase();
+  return (
+    !normalized.includes('@') ||
+    !normalized.includes('.') ||
+    normalized.includes('@guest.') ||
+    normalized.includes('@mobile.')
+  );
+};
+
 const inputClass =
   'w-full rounded-lg border border-neutral-800 bg-neutral-950 px-3 py-2.5 sm:py-2 text-sm sm:text-xs font-medium text-white placeholder-neutral-600 transition focus:border-neutral-400 focus:outline-none';
 
@@ -52,7 +63,7 @@ export default function CreatorApplicationPage() {
     } catch (_) {}
     return {
       name: user?.name || '',
-      email: user?.email || '',
+      email: isPlaceholderEmail(user?.email) ? '' : user.email,
       phone: user?.phone || '',
       ageConfirmed: true,
       primaryPlatform: 'Instagram',
@@ -148,6 +159,10 @@ export default function CreatorApplicationPage() {
     if (step === 1) {
       if (!formData.name.trim() || !formData.email.trim() || !formData.phone.trim()) {
         setErrorMsg('Please enter your full name, email, and phone number.');
+        return;
+      }
+      if (isPlaceholderEmail(formData.email)) {
+        setErrorMsg('Please enter a valid personal email address (e.g. name@gmail.com).');
         return;
       }
 

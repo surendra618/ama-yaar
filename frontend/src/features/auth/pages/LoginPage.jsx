@@ -31,10 +31,11 @@ export default function LoginPage() {
 
   const successMessage = location.state?.registeredSuccess;
 
-  const isPhoneLoginEnabled = import.meta.env.VITE_ENABLE_PHONE_LOGIN === 'true';
+  const defaultPhoneLogin = import.meta.env.VITE_ENABLE_PHONE_LOGIN === 'true';
+  const [isPhoneLoginEnabled, setIsPhoneLoginEnabled] = useState(defaultPhoneLogin);
 
   // Login Mode: 'otp' | 'password'
-  const [loginMode, setLoginMode] = useState(isPhoneLoginEnabled ? 'otp' : 'password');
+  const [loginMode, setLoginMode] = useState(defaultPhoneLogin ? 'otp' : 'password');
 
   // OTP Flow Step: 'phone' | 'otp'
   const [otpStep, setOtpStep] = useState('phone');
@@ -72,6 +73,28 @@ export default function LoginPage() {
   const [phonePromptSource, setPhonePromptSource] = useState('email');
   const [customError, setCustomError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .get('/settings/delivery', { skipLoader: true, skipErrorToast: true })
+      .then((res) => {
+        if (!active) return;
+        const enabled = res.data?.data?.phoneLoginEnabled;
+        if (typeof enabled === 'boolean') {
+          setIsPhoneLoginEnabled(enabled);
+          setLoginMode((prev) => {
+            if (!enabled && prev === 'otp') return 'email_otp';
+            if (enabled && prev === 'password' && !defaultPhoneLogin) return 'otp';
+            return prev;
+          });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     let timer;
@@ -706,23 +729,25 @@ export default function LoginPage() {
 
       {/* Login Mode Toggle Tabs */}
       <div className="mb-4 flex items-center p-1 bg-neutral-100 rounded-xl border border-neutral-200">
-        <button
-          type="button"
-          onClick={() => {
-            setLoginMode('otp');
-            setCustomError('');
-            setOtpStep('phone');
-            dispatch(clearError());
-          }}
-          className={`flex-1 flex items-center justify-center gap-1.5 py-2 text-xs font-black uppercase tracking-wider rounded-lg transition cursor-pointer ${
-            loginMode === 'otp'
-              ? 'bg-black text-white shadow-xs'
-              : 'text-neutral-600 hover:text-black'
-          }`}
-        >
-          <Smartphone size={14} />
-          Mobile OTP
-        </button>
+        {isPhoneLoginEnabled && (
+          <button
+            type="button"
+            onClick={() => {
+              setLoginMode('otp');
+              setCustomError('');
+              setOtpStep('phone');
+              dispatch(clearError());
+            }}
+            className={`flex-1 flex items-center justify-center gap-1.5 py-2 text-xs font-black uppercase tracking-wider rounded-lg transition cursor-pointer ${
+              loginMode === 'otp'
+                ? 'bg-black text-white shadow-xs'
+                : 'text-neutral-600 hover:text-black'
+            }`}
+          >
+            <Smartphone size={14} />
+            Mobile OTP
+          </button>
+        )}
         <button
           type="button"
           onClick={() => {
@@ -773,7 +798,7 @@ export default function LoginPage() {
         </div>
       )}
 
-      {loginMode === 'otp' ? (
+      {isPhoneLoginEnabled && loginMode === 'otp' ? (
         otpStep === 'phone' ? (
           /* MOBILE OTP STEP 1: MOBILE + CAPTCHA */
           <form onSubmit={handleSendOtp} className="af-form">

@@ -17,6 +17,7 @@ import {
   RotateCcw,
   Users,
   Wallet,
+  Percent,
   X,
 } from 'lucide-react';
 import { logout } from '../features/auth/authSlice';
@@ -185,6 +186,35 @@ export default function Topbar({ onMenuClick }) {
       ]);
     };
 
+    const handleCouponRequest = (data) => {
+      const count = Number(data.pendingCount) || 1;
+      const alert = {
+        id: `coupon-req-${data.creatorId || Date.now()}`,
+        kind: 'coupon',
+        title: data.requestedUses
+          ? `Coupon request (${data.requestedUses} uses)`
+          : 'Creator coupon request',
+        message: `${data.name || 'A creator'} (${data.couponCode || 'Code'}) requested ${data.requestedUses ? `${data.requestedUses} uses` : 'a coupon'}. ${count} request${count === 1 ? '' : 's'} waiting.`,
+        to: '/creators',
+        tab: 'coupon_requested',
+        count,
+      };
+      showAlert(alert);
+      setNotificationsList((prev) => [
+        {
+          id: alert.id,
+          title: `Coupon request: ${data.name || 'Creator'}${data.requestedUses ? ` (${data.requestedUses} uses)` : ''}`,
+          message: alert.message,
+          time: 'Just now',
+          icon: Percent,
+          unread: true,
+          to: '/creators',
+          tab: 'coupon_requested',
+        },
+        ...prev.slice(0, 19),
+      ]);
+    };
+
     const handleReturn = (data) => {
       const label = String(data.status || 'requested').replace(/_/g, ' ');
       const alert = {
@@ -210,6 +240,7 @@ export default function Topbar({ onMenuClick }) {
     };
 
     const handleAdminNotif = (data) => {
+      if (data?.event === 'couponRequest') return;
       const title = data.title || 'New Admin Alert';
       const isReturn = /return/i.test(title);
       const isPayout = /payout/i.test(title);
@@ -234,6 +265,7 @@ export default function Topbar({ onMenuClick }) {
     socket.on('order_placed', handleNewOrder);
     socket.on('creator_applied', handleNewCreator);
     socket.on('payout_requested', handleNewPayout);
+    socket.on('coupon_requested', handleCouponRequest);
     socket.on('return_requested', handleReturn);
     socket.on('new_admin_notification', handleAdminNotif);
 
@@ -241,13 +273,14 @@ export default function Topbar({ onMenuClick }) {
       socket.off('order_placed', handleNewOrder);
       socket.off('creator_applied', handleNewCreator);
       socket.off('payout_requested', handleNewPayout);
+      socket.off('coupon_requested', handleCouponRequest);
       socket.off('return_requested', handleReturn);
       socket.off('new_admin_notification', handleAdminNotif);
     };
   }, []);
 
   useEffect(() => {
-    if (!liveAlert || liveAlert.kind === 'order' || liveAlert.kind === 'return' || liveAlert.kind === 'payout') return undefined;
+    if (!liveAlert || liveAlert.kind === 'order' || liveAlert.kind === 'return' || liveAlert.kind === 'payout' || liveAlert.kind === 'coupon') return undefined;
     const timer = setTimeout(() => setLiveAlert(null), 8000);
     return () => clearTimeout(timer);
   }, [liveAlert]);
@@ -266,6 +299,9 @@ export default function Topbar({ onMenuClick }) {
     if (alert?.tab === 'payouts') {
       sessionStorage.setItem('ama-admin:creators.tab', JSON.stringify('payouts'));
       window.dispatchEvent(new Event('ama-open-payouts'));
+    } else if (alert?.tab === 'coupon_requested') {
+      sessionStorage.setItem('ama-admin:creators.tab', JSON.stringify('coupon_requests'));
+      window.dispatchEvent(new Event('ama-open-coupon-requests'));
     }
     dismissLiveAlert({ stopRing: true });
     if (alert?.to) navigate(alert.to);
@@ -360,9 +396,8 @@ export default function Topbar({ onMenuClick }) {
           >
             <Bell className="h-5 w-5" />
             {unreadCount > 0 && (
-              <span className="absolute right-1.5 top-1.5 flex h-1.5 w-1.5">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-rose-400 opacity-75" />
-                <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-rose-500" />
+              <span className="absolute -right-1 -top-1 inline-flex min-w-[18px] h-[18px] items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-black text-white shadow-xs ring-2 ring-white">
+                {unreadCount > 99 ? '99+' : unreadCount}
               </span>
             )}
           </button>
@@ -416,6 +451,12 @@ export default function Topbar({ onMenuClick }) {
                           if (n.tab === 'payouts' || (n.title || '').toLowerCase().includes('payout')) {
                             sessionStorage.setItem('ama-admin:creators.tab', JSON.stringify('payouts'));
                             window.dispatchEvent(new Event('ama-open-payouts'));
+                            navigate('/creators');
+                            return;
+                          }
+                          if (n.tab === 'coupon_requested' || (n.title || '').toLowerCase().includes('coupon request')) {
+                            sessionStorage.setItem('ama-admin:creators.tab', JSON.stringify('coupon_requests'));
+                            window.dispatchEvent(new Event('ama-open-coupon-requests'));
                             navigate('/creators');
                             return;
                           }
@@ -536,18 +577,22 @@ export default function Topbar({ onMenuClick }) {
                   ? 'bg-orange-50 text-orange-600'
                 : liveAlert.kind === 'payout'
                   ? 'bg-indigo-50 text-indigo-600'
+                : liveAlert.kind === 'coupon'
+                  ? 'bg-amber-50 text-amber-600'
                   : 'bg-amber-50 text-amber-600'
             }`}>
-              {liveAlert.kind === 'order' ? <Package className="h-8 w-8" /> : liveAlert.kind === 'return' ? <RotateCcw className="h-8 w-8" /> : liveAlert.kind === 'payout' ? <Wallet className="h-8 w-8" /> : <Users className="h-8 w-8" />}
+              {liveAlert.kind === 'order' ? <Package className="h-8 w-8" /> : liveAlert.kind === 'return' ? <RotateCcw className="h-8 w-8" /> : liveAlert.kind === 'payout' ? <Wallet className="h-8 w-8" /> : liveAlert.kind === 'coupon' ? <Percent className="h-8 w-8" /> : <Users className="h-8 w-8" />}
             </div>
             <div className="min-w-0 flex-1">
               <p className="text-xs font-black uppercase tracking-wider text-slate-400">
-                {liveAlert.kind === 'order' ? 'New order' : liveAlert.kind === 'return' ? 'Product return' : liveAlert.kind === 'payout' ? 'Payout request' : 'New creator'}
+                {liveAlert.kind === 'order' ? 'New order' : liveAlert.kind === 'return' ? 'Product return' : liveAlert.kind === 'payout' ? 'Payout request' : liveAlert.kind === 'coupon' ? 'Coupon request' : 'New creator'}
               </p>
               <p className="mt-1.5 text-2xl font-bold leading-tight text-slate-900">{liveAlert.title}</p>
               <p className="mt-2 text-base text-slate-500">{liveAlert.message}</p>
-              {liveAlert.kind === 'payout' && (
-                <p className="mt-3 inline-flex rounded-full bg-indigo-50 px-3 py-1 text-sm font-black text-indigo-700">
+              {(liveAlert.kind === 'payout' || liveAlert.kind === 'coupon') && (
+                <p className={`mt-3 inline-flex rounded-full px-3 py-1 text-sm font-black ${
+                  liveAlert.kind === 'payout' ? 'bg-indigo-50 text-indigo-700' : 'bg-amber-50 text-amber-700'
+                }`}>
                   {liveAlert.count} waiting
                 </p>
               )}

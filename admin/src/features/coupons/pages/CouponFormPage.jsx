@@ -14,6 +14,8 @@ const emptyForm = {
   startDate: '',
   expiryDate: '',
   usageLimit: '',
+  perUserLimit: '',
+  newUsersOnly: false,
   isActive: true,
 };
 
@@ -43,6 +45,8 @@ export default function CouponFormPage() {
         startDate: toDateInput(current.startDate),
         expiryDate: toDateInput(current.expiryDate),
         usageLimit: current.usageLimit ?? '',
+        perUserLimit: current.perUserLimit ?? '',
+        newUsersOnly: Boolean(current.newUsersOnly),
         isActive: current.isActive !== false,
       });
     }
@@ -61,6 +65,8 @@ export default function CouponFormPage() {
       minOrderValue: Number(form.minOrderValue) || 0,
       maxDiscount: form.maxDiscount ? Number(form.maxDiscount) : undefined,
       usageLimit: Number(form.usageLimit) || 0,
+      perUserLimit: Number(form.perUserLimit) || 0,
+      newUsersOnly: Boolean(form.newUsersOnly),
     };
     const action = isEdit ? updateCoupon({ id, payload }) : createCoupon(payload);
     const result = await dispatch(action);
@@ -128,20 +134,38 @@ export default function CouponFormPage() {
           </FormField>
         </div>
 
-        <FormField label="Usage Limit" hint="0 = unlimited uses">
-          <Input type="number" name="usageLimit" min="0" value={form.usageLimit} onChange={handleChange} />
-        </FormField>
+        <div className="grid grid-cols-2 gap-4">
+          <FormField label="Total Usage Limit" hint="0 = unlimited total uses">
+            <Input type="number" name="usageLimit" min="0" value={form.usageLimit} onChange={handleChange} placeholder="0" />
+          </FormField>
+          <FormField label="Per-User Limit" hint="0 = unlimited, 1 = once per customer">
+            <Input type="number" name="perUserLimit" min="0" value={form.perUserLimit} onChange={handleChange} placeholder="e.g. 1" />
+          </FormField>
+        </div>
 
-        <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
-          <input
-            type="checkbox"
-            name="isActive"
-            checked={form.isActive}
-            onChange={handleChange}
-            className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-          />
-          Active
-        </label>
+        <div className="flex flex-wrap gap-6">
+          <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
+            <input
+              type="checkbox"
+              name="newUsersOnly"
+              checked={form.newUsersOnly}
+              onChange={handleChange}
+              className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+            />
+            New users only (first order only)
+          </label>
+
+          <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
+            <input
+              type="checkbox"
+              name="isActive"
+              checked={form.isActive}
+              onChange={handleChange}
+              className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+            />
+            Active
+          </label>
+        </div>
 
         <div className="flex justify-end gap-3 border-t border-slate-100 pt-4">
           <button

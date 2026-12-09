@@ -82,7 +82,7 @@ async function notifyAdmins({ event, subject, html, text }) {
     }
 
     // In-app notification creation
-    createAdminInAppNotification({
+    const inAppPromise = createAdminInAppNotification({
       type: event,
       title: subject,
       message: text || subject,
@@ -100,19 +100,31 @@ async function notifyAdmins({ event, subject, html, text }) {
 
     // Collect recipient emails
     const recipients = await getAdminNotificationEmails(settings?.notifyAdminEmails);
-    if (!recipients.length) return;
+    if (!recipients.length) {
+      await inAppPromise;
+      return;
+    }
 
-    // Send emails in parallel (fire-and-forget, non-blocking)
-    recipients.forEach((email) => {
+    // Await parallel sends so serverless runtimes (e.g. Vercel) don't terminate before SMTP completes.
+    const emailPromises = recipients.map((email) =>
       sendEmail({
         to: email,
         subject: `[AMA-YAAR Admin] ${subject}`,
         html,
         text,
-      }).catch((err) => {
-        console.error(`[notifyAdmins] Failed to send email to ${email}:`, err.message);
-      });
-    });
+      })
+        .then((res) => {
+          if (res?.skipped) {
+            console.warn(`[notifyAdmins] Email skipped for ${email}: ${res.error}`);
+          }
+          return res;
+        })
+        .catch((err) => {
+          console.error(`[notifyAdmins] Failed to send email to ${email}:`, err.message);
+        })
+    );
+
+    await Promise.allSettled([inAppPromise, ...emailPromises]);
   } catch (err) {
     console.error('[notifyAdmins] Notification dispatcher error:', err.message);
   }

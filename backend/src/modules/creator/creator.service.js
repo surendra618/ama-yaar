@@ -5,7 +5,7 @@ const Product = require('../product/product.model');
 const User = require('../user/user.model');
 const ReturnRequest = require('../returnRequest/returnRequest.model');
 const ApiError = require('../../utils/ApiError');
-const { sendEmail } = require('../../config/mailer');
+const { sendEmail, isPlaceholderEmail } = require('../../config/mailer');
 const { notifyAdmins } = require('../notification/adminNotifier');
 const { emitAdminEvent } = require('../../config/socket');
 const env = require('../../config/env');
@@ -161,6 +161,60 @@ async function generateUniqueCreatorCode(name) {
   return `${cleanName}${Date.now().toString().slice(-6)}`;
 }
 
+async function notifyCreatorApplicationSubmitted(creator, { isResubmission = false } = {}) {
+  const tasks = [];
+
+  if (creator.email && !isPlaceholderEmail(creator.email)) {
+    tasks.push(
+      sendEmail({
+        to: creator.email,
+        subject: isResubmission
+          ? 'Your AMA-YAAR Creator Application Was Updated'
+          : 'We received your AMA-YAAR Creator Application',
+        html: `
+          <div style="font-family:sans-serif;max-width:520px;margin:auto;padding:20px;color:#111;">
+            <h2 style="margin:0 0 12px;">${isResubmission ? 'Application Updated' : 'Application Received'}</h2>
+            <p>Hi ${esc(creator.name)},</p>
+            <p>${
+              isResubmission
+                ? 'We received your updated <strong>AMA-YAAR Creator Program</strong> application. Our partnerships team is reviewing your profile and will notify you within 24–48 hours.'
+                : 'Thanks for applying to the <strong>AMA-YAAR Creator Program</strong>. Our partnerships team is reviewing your profile and will notify you within 24–48 hours.'
+            }</p>
+            <p style="font-size:13px;color:#555;">Platform: <strong>${esc(creator.primaryPlatform)}</strong> &bull; Handle: <strong>${esc(creator.instagram || creator.youtube || creator.otherSocial || 'N/A')}</strong></p>
+            <a href="${env.publicClientUrl}/creator/login" style="display:inline-block;margin-top:12px;padding:10px 18px;background:#111;color:#fff;text-decoration:none;border-radius:6px;font-size:13px;">Check Application Status</a>
+          </div>
+        `,
+        text: `Hi ${creator.name}, we received your AMA-YAAR Creator Application and will review it within 24-48 hours.`,
+      }).then((res) => {
+        if (res?.skipped) {
+          console.warn(`[creator.service] Confirmation email skipped for ${creator.email}: ${res.error}`);
+        }
+        return res;
+      })
+    );
+  }
+
+  tasks.push(
+    notifyAdmins({
+      event: 'newUser',
+      subject: `${isResubmission ? 'Updated' : 'New'} Creator Application: ${String(creator.name).replace(/[\r\n]/g, ' ')} (@${String(creator.instagram || creator.primaryPlatform).replace(/[\r\n]/g, ' ')})`,
+      html: `
+        <div style="font-family:sans-serif;padding:16px;">
+          <h2>${isResubmission ? 'Updated Creator Application' : 'New Creator Application'}</h2>
+          <p><strong>Name:</strong> ${esc(creator.name)}</p>
+          <p><strong>Platform:</strong> ${esc(creator.primaryPlatform)} (${(creator.followerCount || 0).toLocaleString()} followers)</p>
+          <p><strong>Email:</strong> ${esc(creator.email)} | <strong>Phone:</strong> ${esc(creator.phone)}</p>
+          <p><strong>Handle:</strong> ${esc(creator.instagram || creator.youtube || 'N/A')}</p>
+          <a href="${env.adminUrl || ''}/creators" style="display:inline-block;margin-top:10px;padding:8px 14px;background:#111;color:#fff;text-decoration:none;border-radius:6px;">Review in Admin</a>
+        </div>
+      `,
+      text: `${isResubmission ? 'Updated' : 'New'} Creator application from ${creator.name} (${creator.email})`,
+    })
+  );
+
+  await Promise.allSettled(tasks);
+}
+
 async function applyCreator({ userId, payload = {} }) {
   // Applicants must be signed in (the apply page verifies their email first).
   // Without this, anyone could attach an application, or a password, to someone else's account.
@@ -172,12 +226,18 @@ async function applyCreator({ userId, payload = {} }) {
   if (!user) throw new ApiError(401, 'Your session has expired. Please sign in again.');
 
   const fields = pickApplicationFields(payload);
-  const email = String(user.email || payload.email || '').trim().toLowerCase();
+  const rawUserEmail = String(user.email || '').trim().toLowerCase();
+  const rawPayloadEmail = String(payload.email || '').trim().toLowerCase();
+  // Phone-authenticated accounts have a placeholder @guest/@mobile email; prefer the applicant's real email in that case.
+  const email = !isPlaceholderEmail(rawUserEmail) ? rawUserEmail : rawPayloadEmail;
   const phone = normalizePhone(payload.phone || user.phone || '');
   fields.name = fields.name || user.name || '';
 
   if (!fields.name || !email || !phone) {
     throw new ApiError(400, 'Full name, email, and phone number are required.');
+  }
+  if (isPlaceholderEmail(email)) {
+    throw new ApiError(400, 'Please provide a valid email address.');
   }
 
   const existing = await Creator.findOne({ user: user._id });
@@ -191,6 +251,7 @@ async function applyCreator({ userId, payload = {} }) {
     // Only the applicant's own profile fields can change here.
     Object.assign(existing, fields, { email, phone, status: 'submitted', rejectionReason: '' });
     await existing.save();
+    await notifyCreatorApplicationSubmitted(existing, { isResubmission: true });
     return existing;
   }
 
@@ -218,39 +279,8 @@ async function applyCreator({ userId, payload = {} }) {
     throw err;
   }
 
-  // Notify Creator & Admins about application submission
-  if (creator.email) {
-    sendEmail({
-      to: creator.email,
-      subject: 'We received your AMA-YAAR Creator Application',
-      html: `
-        <div style="font-family:sans-serif;max-width:520px;margin:auto;padding:20px;color:#111;">
-          <h2 style="margin:0 0 12px;">Application Received</h2>
-          <p>Hi ${esc(creator.name)},</p>
-          <p>Thanks for applying to the <strong>AMA-YAAR Creator Program</strong>. Our partnerships team is reviewing your profile and will notify you within 24–48 hours.</p>
-          <p style="font-size:13px;color:#555;">Platform: <strong>${esc(creator.primaryPlatform)}</strong> &bull; Handle: <strong>${esc(creator.instagram || creator.youtube || creator.otherSocial || 'N/A')}</strong></p>
-          <a href="${env.publicClientUrl}/creator/login" style="display:inline-block;margin-top:12px;padding:10px 18px;background:#111;color:#fff;text-decoration:none;border-radius:6px;font-size:13px;">Check Application Status</a>
-        </div>
-      `,
-      text: `Hi ${creator.name}, we received your AMA-YAAR Creator Application and will review it within 24-48 hours.`,
-    }).catch(() => {});
-  }
-
-  notifyAdmins({
-    event: 'newUser',
-    subject: `New Creator Application: ${String(creator.name).replace(/[\r\n]/g, ' ')} (@${String(creator.instagram || creator.primaryPlatform).replace(/[\r\n]/g, ' ')})`,
-    html: `
-      <div style="font-family:sans-serif;padding:16px;">
-        <h2>New Creator Application</h2>
-        <p><strong>Name:</strong> ${esc(creator.name)}</p>
-        <p><strong>Platform:</strong> ${esc(creator.primaryPlatform)} (${(creator.followerCount || 0).toLocaleString()} followers)</p>
-        <p><strong>Email:</strong> ${esc(creator.email)} | <strong>Phone:</strong> ${esc(creator.phone)}</p>
-        <p><strong>Handle:</strong> ${esc(creator.instagram || creator.youtube || 'N/A')}</p>
-        <a href="${env.adminUrl || ''}/creators" style="display:inline-block;margin-top:10px;padding:8px 14px;background:#111;color:#fff;text-decoration:none;border-radius:6px;">Review in Admin</a>
-      </div>
-    `,
-    text: `New Creator application from ${creator.name} (${creator.email})`,
-  }).catch(() => {});
+  // Notify Creator & Admins about application submission (awaited so serverless runtimes complete SMTP delivery)
+  await notifyCreatorApplicationSubmitted(creator);
 
   try {
     emitAdminEvent('creator_applied', {
@@ -522,19 +552,22 @@ async function requestPayout(userId, amount) {
     throw err;
   }
 
+  const emailTasks = [];
   if (creator.email) {
-    sendEmail({
-      to: creator.email,
-      subject: `Payout Request Received: ₹${requestedAmount}`,
-      html: `
-        <div style="font-family:sans-serif;max-width:520px;margin:auto;padding:20px;color:#111;">
-          <h2 style="margin:0 0 12px;">Payout Request Received</h2>
-          <p>Hi ${esc(creator.name)},</p>
-          <p>We received your payout request for <strong>₹${requestedAmount}</strong>. Our finance team will process it shortly to your saved bank/UPI details.</p>
-        </div>
-      `,
-      text: `Hi ${creator.name}, we received your payout request for ₹${requestedAmount}.`,
-    }).catch(() => {});
+    emailTasks.push(
+      sendEmail({
+        to: creator.email,
+        subject: `Payout Request Received: ₹${requestedAmount}`,
+        html: `
+          <div style="font-family:sans-serif;max-width:520px;margin:auto;padding:20px;color:#111;">
+            <h2 style="margin:0 0 12px;">Payout Request Received</h2>
+            <p>Hi ${esc(creator.name)},</p>
+            <p>We received your payout request for <strong>₹${requestedAmount}</strong>. Our finance team will process it shortly to your saved bank/UPI details.</p>
+          </div>
+        `,
+        text: `Hi ${creator.name}, we received your payout request for ₹${requestedAmount}.`,
+      })
+    );
   }
 
   const pendingPayoutRequests = await countOpenPayoutRequests();
@@ -548,19 +581,23 @@ async function requestPayout(userId, amount) {
     });
   } catch (_) {}
 
-  notifyAdmins({
-    event: 'newUser',
-    subject: `Creator Payout Request: ₹${requestedAmount} by ${creator.name}`,
-    html: `
-      <div style="font-family:sans-serif;padding:16px;">
-        <h3>Creator Payout Request</h3>
-        <p><strong>Creator:</strong> ${esc(creator.name)} (${esc(creator.creatorCode)})</p>
-        <p><strong>Amount:</strong> ₹${requestedAmount}</p>
-        <p><strong>UPI / Bank:</strong> ${esc(payable.bankDetails.upiId || payable.bankDetails.accountNumber)}</p>
-      </div>
-    `,
-    text: `Creator ${creator.name} requested payout of ₹${requestedAmount}`,
-  }).catch(() => {});
+  emailTasks.push(
+    notifyAdmins({
+      event: 'newUser',
+      subject: `Creator Payout Request: ₹${requestedAmount} by ${creator.name}`,
+      html: `
+        <div style="font-family:sans-serif;padding:16px;">
+          <h3>Creator Payout Request</h3>
+          <p><strong>Creator:</strong> ${esc(creator.name)} (${esc(creator.creatorCode)})</p>
+          <p><strong>Amount:</strong> ₹${requestedAmount}</p>
+          <p><strong>UPI / Bank:</strong> ${esc(payable.bankDetails.upiId || payable.bankDetails.accountNumber)}</p>
+        </div>
+      `,
+      text: `Creator ${creator.name} requested payout of ₹${requestedAmount}`,
+    })
+  );
+
+  await Promise.allSettled(emailTasks);
 
   return payout;
 }
@@ -585,10 +622,13 @@ async function listCreatorsAdmin(query = {}) {
   }
 
   const total = await Creator.countDocuments(filter);
+  const sortOrder = status === 'coupon_requested'
+    ? { couponRequestedAt: -1, createdAt: -1 }
+    : { createdAt: -1 };
   const creators = await Creator.find(filter)
     .populate('user', 'name email phone avatar')
     .populate('featuredProducts', 'name slug price images')
-    .sort({ createdAt: -1 })
+    .sort(sortOrder)
     .skip((Number(page) - 1) * Number(limit))
     .limit(Number(limit))
     .lean();
@@ -645,6 +685,7 @@ function buildCouponStatus(creator, coupon) {
     code: creator?.couponCode || '',
     requestStatus: creator?.couponRequestStatus || 'none',
     requestReason: creator?.couponRequestReason || '',
+    requestedUses: creator?.couponRequestedUses || null,
     requestedAt: creator?.couponRequestedAt || null,
     expiryDate: coupon?.expiryDate || null,
     usageLimit: Number(coupon?.usageLimit) || 0,
@@ -664,7 +705,7 @@ async function getCreatorCouponStatus(creator) {
   return buildCouponStatus(creator, coupon);
 }
 
-async function requestCouponRenewal(userId) {
+async function requestCouponRenewal(userId, { requestedUses, reason } = {}) {
   const creator = await Creator.findOne({ user: userId });
   if (!creator) throw new ApiError(404, 'Creator profile not found.');
   if (creator.status !== 'approved') {
@@ -675,45 +716,83 @@ async function requestCouponRenewal(userId) {
   }
 
   const current = await getCreatorCouponStatus(creator);
-  if (current.state === 'active') {
-    throw new ApiError(400, 'Your coupon is still active.');
+  const currentLimit = current.usageLimit || creatorCouponUses(creator);
+  let targetUses;
+  if (requestedUses !== undefined && requestedUses !== null && String(requestedUses).trim() !== '') {
+    targetUses = parseUses(requestedUses);
+    if (current.state === 'active' && current.usageLimit > 0 && targetUses <= current.usageLimit) {
+      throw new ApiError(400, `Requested uses must be greater than your current limit (${current.usageLimit}).`);
+    }
+  } else {
+    targetUses = current.state === 'active' ? currentLimit + 10 : currentLimit;
   }
 
+  const cleanReason = typeof reason === 'string' ? reason.trim().slice(0, 240) : '';
+  const defaultReason = current.state === 'active'
+    ? `Increase uses from ${currentLimit} to ${targetUses}`
+    : current.label;
+
   creator.couponRequestStatus = 'pending';
-  creator.couponRequestReason = current.label;
+  creator.couponRequestedUses = targetUses;
+  creator.couponRequestReason = cleanReason || defaultReason;
   creator.couponRequestedAt = new Date();
   await creator.save();
 
-  const reasonLabel = current.label;
-  notifyAdmins({
-    event: 'couponRequest',
-    subject: `Creator coupon request: ${creator.name}`,
-    html: `
-      <div style="font-family:sans-serif;padding:16px;">
-        <h2>Creator coupon request</h2>
-        <p><strong>${esc(creator.name)}</strong> asked for a new coupon because their code is <strong>${esc(reasonLabel)}</strong>.</p>
-        <p><strong>Email:</strong> ${esc(creator.email)}</p>
-        <p><strong>Code:</strong> ${esc(creator.couponCode || 'Not set')}</p>
-        <p>The request is pending in the admin creators list.</p>
-        <a href="${env.adminUrl || ''}/creators" style="display:inline-block;margin-top:10px;padding:8px 14px;background:#111;color:#fff;text-decoration:none;border-radius:6px;">Review in Admin</a>
-      </div>
-    `,
-    text: `${creator.name} (${creator.email}) requested a new coupon because theirs is ${reasonLabel}.`,
-  }).catch(() => {});
+  const pendingCouponRequests = await Creator.countDocuments({ couponRequestStatus: 'pending' });
+  try {
+    emitAdminEvent('coupon_requested', {
+      creatorId: creator._id,
+      name: creator.name,
+      creatorCode: creator.creatorCode,
+      couponCode: creator.couponCode,
+      requestedUses: targetUses,
+      reason: creator.couponRequestReason,
+      pendingCount: pendingCouponRequests,
+    });
+  } catch (_) {}
 
-  if (creator.email) {
-    sendEmail({
-      to: creator.email,
-      subject: 'We received your AMA-YAAR coupon request',
+  const isIncrease = current.state === 'active';
+  const summaryText = isIncrease
+    ? `requested to increase coupon uses from ${currentLimit} to ${targetUses}`
+    : `asked for a new coupon because their code is ${current.label} (requested ${targetUses} uses)`;
+  const emailTasks = [
+    notifyAdmins({
+      event: 'couponRequest',
+      subject: isIncrease
+        ? `Creator coupon uses increase request: ${creator.name}`
+        : `Creator coupon request: ${creator.name}`,
       html: `
-        <div style="font-family:sans-serif;max-width:520px;margin:auto;padding:20px;color:#111;">
-          <p>Hi ${esc(creator.name)},</p>
-          <p>We received your request for a new audience coupon because your current code is <strong>${reasonLabel}</strong>. It is pending with our team.</p>
+        <div style="font-family:sans-serif;padding:16px;">
+          <h2>${isIncrease ? 'Creator coupon uses increase request' : 'Creator coupon request'}</h2>
+          <p><strong>${esc(creator.name)}</strong> ${esc(summaryText)}.</p>
+          <p><strong>Email:</strong> ${esc(creator.email)}</p>
+          <p><strong>Code:</strong> ${esc(creator.couponCode || 'Not set')}</p>
+          ${cleanReason ? `<p><strong>Note:</strong> ${esc(cleanReason)}</p>` : ''}
+          <p>The request is pending in the admin creators list.</p>
+          <a href="${env.adminUrl || ''}/creators" style="display:inline-block;margin-top:10px;padding:8px 14px;background:#111;color:#fff;text-decoration:none;border-radius:6px;">Review in Admin</a>
         </div>
       `,
-      text: `Hi ${creator.name}, we received your coupon request. It is pending with our team.`,
-    }).catch(() => {});
+      text: `${creator.name} (${creator.email}) ${summaryText}.`,
+    }),
+  ];
+
+  if (creator.email) {
+    emailTasks.push(
+      sendEmail({
+        to: creator.email,
+        subject: 'We received your AMA-YAAR coupon request',
+        html: `
+          <div style="font-family:sans-serif;max-width:520px;margin:auto;padding:20px;color:#111;">
+            <p>Hi ${esc(creator.name)},</p>
+            <p>We received your request ${isIncrease ? `to increase uses on <strong>${esc(creator.couponCode)}</strong> to <strong>${targetUses}</strong>` : `for a new audience coupon (${targetUses} uses) because your current code is <strong>${esc(current.label)}</strong>`}. It is pending with our team.</p>
+          </div>
+        `,
+        text: `Hi ${creator.name}, we received your coupon request (${targetUses} uses). It is pending with our team.`,
+      })
+    );
   }
+
+  await Promise.allSettled(emailTasks);
 
   return { couponStatus: await getCreatorCouponStatus(creator) };
 }
@@ -770,11 +849,12 @@ async function issueNewCreatorCoupon(creator) {
   creator.couponCode = code;
   creator.couponRequestStatus = 'none';
   creator.couponRequestReason = '';
+  creator.couponRequestedUses = null;
   await creator.save();
   return coupon;
 }
 
-async function fulfillCouponRequestAdmin(id, { couponUsageLimit, customerDiscountRate } = {}) {
+async function fulfillCouponRequestAdmin(id, { couponUsageLimit, customerDiscountRate, mode } = {}) {
   const creator = await Creator.findById(id);
   if (!creator) throw new ApiError(404, 'Creator not found');
   if (creator.status !== 'approved') {
@@ -783,37 +863,78 @@ async function fulfillCouponRequestAdmin(id, { couponUsageLimit, customerDiscoun
 
   if (couponUsageLimit !== undefined) {
     creator.couponUsageLimit = parseUses(couponUsageLimit);
+  } else if (creator.couponRequestedUses) {
+    creator.couponUsageLimit = parseUses(creator.couponRequestedUses);
   }
   if (customerDiscountRate !== undefined) {
     creator.customerDiscountRate = parsePercent(customerDiscountRate, 'Customer discount');
   }
 
-  const coupon = await issueNewCreatorCoupon(creator);
+  const current = await getCreatorCouponStatus(creator);
+  const shouldIncreaseExisting = mode === 'increase' || (mode !== 'reissue' && current.state === 'active' && Boolean(creator.couponCode));
   const uses = creatorCouponUses(creator);
 
-  if (creator.email) {
-    sendEmail({
-      to: creator.email,
-      subject: 'Your new AMA-YAAR creator coupon is ready',
-      html: `
-        <div style="font-family:sans-serif;max-width:520px;margin:auto;padding:20px;color:#111;">
-          <p>Hi ${esc(creator.name)},</p>
-          <p>Your coupon request is approved. Your new audience code is <strong>${creator.couponCode}</strong>.</p>
-          <p>It gives <strong>${creatorDiscount(creator)}% off</strong> and can be used <strong>${uses}</strong> time${uses === 1 ? '' : 's'}.</p>
-        </div>
-      `,
-      text: `Hi ${creator.name}, your new coupon is ${creator.couponCode}. It gives ${creatorDiscount(creator)}% off and can be used ${uses} times.`,
-    }).catch(() => {});
+  let coupon;
+  if (shouldIncreaseExisting) {
+    await syncCreatorCoupon(creator, { updateUses: true });
+    creator.couponRequestStatus = 'none';
+    creator.couponRequestReason = '';
+    creator.couponRequestedUses = null;
+    await creator.save();
+    coupon = await Coupon.findOne({ code: creator.couponCode }).lean();
+
+    if (creator.email) {
+      await sendEmail({
+        to: creator.email,
+        subject: 'Your AMA-YAAR coupon uses were increased',
+        html: `
+          <div style="font-family:sans-serif;max-width:520px;margin:auto;padding:20px;color:#111;">
+            <p>Hi ${esc(creator.name)},</p>
+            <p>Your request is approved. Your audience code <strong>${esc(creator.couponCode)}</strong> now supports up to <strong>${uses}</strong> total uses (${creatorDiscount(creator)}% off).</p>
+          </div>
+        `,
+        text: `Hi ${creator.name}, your code ${creator.couponCode} now supports up to ${uses} total uses.`,
+      }).catch(() => {});
+    }
+  } else {
+    coupon = (await issueNewCreatorCoupon(creator)).toObject();
+
+    if (creator.email) {
+      await sendEmail({
+        to: creator.email,
+        subject: 'Your new AMA-YAAR creator coupon is ready',
+        html: `
+          <div style="font-family:sans-serif;max-width:520px;margin:auto;padding:20px;color:#111;">
+            <p>Hi ${esc(creator.name)},</p>
+            <p>Your coupon request is approved. Your new audience code is <strong>${creator.couponCode}</strong>.</p>
+            <p>It gives <strong>${creatorDiscount(creator)}% off</strong> and can be used <strong>${uses}</strong> time${uses === 1 ? '' : 's'}.</p>
+          </div>
+        `,
+        text: `Hi ${creator.name}, your new coupon is ${creator.couponCode}. It gives ${creatorDiscount(creator)}% off and can be used ${uses} times.`,
+      }).catch(() => {});
+    }
   }
+
+  const [pendingCouponRequests, pendingPayoutRequests] = await Promise.all([
+    Creator.countDocuments({ couponRequestStatus: 'pending' }),
+    countOpenPayoutRequests(),
+  ]);
+  try {
+    emitAdminEvent('creator_counts_updated', { pendingCouponRequests, pendingPayoutRequests });
+  } catch (_) {}
 
   return {
     _id: creator._id,
+    mode: shouldIncreaseExisting ? 'increase' : 'reissue',
     couponCode: creator.couponCode,
     couponUsageLimit: uses,
     customerDiscountRate: creator.customerDiscountRate,
     couponRequestStatus: 'none',
     couponRequestReason: '',
-    couponStatus: buildCouponStatus(creator, coupon.toObject()),
+    couponRequestedUses: null,
+    pendingCouponRequests,
+    pendingPayoutRequests,
+    couponStatus: buildCouponStatus(creator, coupon),
   };
 }
 
@@ -905,9 +1026,24 @@ async function updateCreatorSettingsAdmin(id, { commissionRate, customerDiscount
 
   if (creator.status === 'approved') {
     await syncCreatorCoupon(creator, { updateUses: couponUsageLimit !== undefined });
+    if (couponUsageLimit !== undefined && creator.couponRequestStatus === 'pending') {
+      creator.couponRequestStatus = 'none';
+      creator.couponRequestReason = '';
+      creator.couponRequestedUses = null;
+    }
   }
 
   await creator.save();
+
+  if (couponUsageLimit !== undefined) {
+    try {
+      const [pendingCouponRequests, pendingPayoutRequests] = await Promise.all([
+        Creator.countDocuments({ couponRequestStatus: 'pending' }),
+        countOpenPayoutRequests(),
+      ]);
+      emitAdminEvent('creator_counts_updated', { pendingCouponRequests, pendingPayoutRequests });
+    } catch (_) {}
+  }
 
   return creator;
 }
@@ -944,10 +1080,23 @@ async function updateCreatorStatusAdmin(id, { status, rejectionReason, commissio
   const statusChanged = Boolean(status) && status !== previousStatus;
 
   // Notify Creator & Admin on status change
-  const clientBase = env.publicClientUrl;
-  if (creator.email && statusChanged) {
+  const clientBase = (env.publicClientUrl || 'https://www.amayaar.in').replace(/\/+$/, '');
+  const emailTasks = [];
+
+  let recipientEmail = creator.email;
+  if (isPlaceholderEmail(recipientEmail) && creator.user) {
+    const linkedUser = await User.findById(creator.user).select('email').lean();
+    if (linkedUser?.email && !isPlaceholderEmail(linkedUser.email)) {
+      recipientEmail = linkedUser.email.trim().toLowerCase();
+      creator.email = recipientEmail;
+      await creator.save();
+    }
+  }
+
+  if (recipientEmail && !isPlaceholderEmail(recipientEmail) && statusChanged) {
     let subject = `AMA-YAAR Creator Application Update: ${status}`;
     let bodyHtml = `<p>Hi ${esc(creator.name)}, your creator application status is now <strong>${esc(status)}</strong>.</p>`;
+    const referralLink = `${clientBase}/?ref=${encodeURIComponent(creator.creatorCode)}`;
 
     if (status === 'approved') {
       subject = "You're Approved! Welcome to AMA-YAAR Creator Studio";
@@ -956,8 +1105,8 @@ async function updateCreatorStatusAdmin(id, { status, rejectionReason, commissio
         <p>Hi ${esc(creator.name)},</p>
         <p>Your creator application has been <strong>approved</strong>. Your tracking link and audience discount code are now active:</p>
         <ul style="font-size:13px;line-height:1.7;">
-          <li><strong>Referral Link:</strong> ${clientBase}?ref=${creator.creatorCode}</li>
-          <li><strong>Discount Code:</strong> ${creator.couponCode} (${creatorDiscount(creator)}% off, ${creatorCouponUses(creator)} uses)</li>
+          <li><strong>Referral Link:</strong> <a href="${referralLink}">${referralLink}</a></li>
+          <li><strong>Discount Code:</strong> ${esc(creator.couponCode)} (${creatorDiscount(creator)}% off, ${creatorCouponUses(creator)} uses)</li>
           <li><strong>Commission Rate:</strong> ${creatorCommissionRate(creator)}% on eligible sales</li>
         </ul>
         <a href="${clientBase}/creator/login" style="display:inline-block;margin-top:12px;padding:10px 18px;background:#111;color:#fff;text-decoration:none;border-radius:6px;font-size:13px;">Open Creator Studio</a>
@@ -986,21 +1135,36 @@ async function updateCreatorStatusAdmin(id, { status, rejectionReason, commissio
       `;
     }
 
-    sendEmail({
-      to: creator.email,
-      subject,
-      html: `<div style="font-family:sans-serif;max-width:520px;margin:auto;padding:20px;color:#111;">${bodyHtml}</div>`,
-      text: `Hi ${creator.name}, your AMA-YAAR Creator status is now: ${status}.`,
-    }).catch(() => {});
+    emailTasks.push(
+      sendEmail({
+        to: recipientEmail,
+        subject,
+        html: `<div style="font-family:sans-serif;max-width:520px;margin:auto;padding:20px;color:#111;">${bodyHtml}</div>`,
+        text: status === 'approved'
+          ? `Hi ${creator.name}, your AMA-YAAR Creator application is approved! Referral Link: ${referralLink} | Discount Code: ${creator.couponCode}`
+          : `Hi ${creator.name}, your AMA-YAAR Creator status is now: ${status}.`,
+      }).then((res) => {
+        if (res?.skipped) {
+          console.warn(`[creator.service] Status email skipped for ${recipientEmail}: ${res.error}`);
+        }
+        return res;
+      })
+    );
   }
 
   if (statusChanged) {
-    notifyAdmins({
-      event: 'newUser',
-      subject: `Creator Status Updated: ${creator.name} (${status})`,
-      html: `<div style="font-family:sans-serif;padding:16px;"><p>Creator <strong>${esc(creator.name)}</strong> (${esc(creator.email)}) status changed to <strong>${status}</strong>.</p></div>`,
-      text: `Creator ${creator.name} status changed to ${status}`,
-    }).catch(() => {});
+    emailTasks.push(
+      notifyAdmins({
+        event: 'newUser',
+        subject: `Creator Status Updated: ${creator.name} (${status})`,
+        html: `<div style="font-family:sans-serif;padding:16px;"><p>Creator <strong>${esc(creator.name)}</strong> (${esc(creator.email)}) status changed to <strong>${status}</strong>.</p></div>`,
+        text: `Creator ${creator.name} status changed to ${status}`,
+      })
+    );
+  }
+
+  if (emailTasks.length) {
+    await Promise.allSettled(emailTasks);
   }
 
   return creator;
@@ -1026,7 +1190,10 @@ async function listPayoutsAdmin(query = {}) {
   if (status && status !== 'all') filter.status = status;
 
   const total = await CreatorPayout.countDocuments(filter);
-  const pendingPayoutRequests = await countOpenPayoutRequests();
+  const [pendingPayoutRequests, pendingCouponRequests] = await Promise.all([
+    countOpenPayoutRequests(),
+    Creator.countDocuments({ couponRequestStatus: 'pending' }),
+  ]);
   const latestPayoutRequest = pendingPayoutRequests ? await latestOpenPayoutRequest() : null;
   const payouts = await CreatorPayout.find(filter)
     .populate('creator', 'name email phone creatorCode wallet')
@@ -1038,6 +1205,7 @@ async function listPayoutsAdmin(query = {}) {
   return {
     payouts,
     pendingPayoutRequests,
+    pendingCouponRequests,
     latestPayoutRequest,
     pagination: {
       total,
@@ -1101,35 +1269,50 @@ async function processPayoutAdmin(payoutId, { status, paymentReference, adminNot
   if (!creator) return updated;
   paymentReference = reference;
 
+  const emailTasks = [];
   if (creator.email) {
     const isPaid = status === 'paid';
-    sendEmail({
-      to: creator.email,
-      subject: isPaid
-        ? `Payout Sent: ₹${payout.amount} from AMA-YAAR`
-        : `Payout Update (${status}): ₹${payout.amount}`,
-      html: `
-        <div style="font-family:sans-serif;max-width:520px;margin:auto;padding:20px;color:#111;">
-          <h2 style="margin:0 0 12px;">${isPaid ? 'Payout Processed' : 'Payout Status Update'}</h2>
-          <p>Hi ${esc(creator.name)},</p>
-          <p>${
-            isPaid
-              ? `Your payout of <strong>₹${payout.amount}</strong> has been marked as paid.${paymentReference ? ` Reference: <strong>${esc(paymentReference)}</strong>.` : ''}`
-              : `Your payout request of <strong>₹${payout.amount}</strong> was marked as <strong>${status}</strong>.${['rejected', 'failed'].includes(status) ? ' The amount was returned to your available wallet balance.' : ''}`
-          }</p>
-          ${adminNotes ? `<p style="font-size:13px;color:#555;">Note: ${esc(adminNotes)}</p>` : ''}
-        </div>
-      `,
-      text: `Hi ${creator.name}, your payout of ₹${payout.amount} is now ${status}.`,
-    }).catch(() => {});
+    emailTasks.push(
+      sendEmail({
+        to: creator.email,
+        subject: isPaid
+          ? `Payout Sent: ₹${payout.amount} from AMA-YAAR`
+          : `Payout Update (${status}): ₹${payout.amount}`,
+        html: `
+          <div style="font-family:sans-serif;max-width:520px;margin:auto;padding:20px;color:#111;">
+            <h2 style="margin:0 0 12px;">${isPaid ? 'Payout Processed' : 'Payout Status Update'}</h2>
+            <p>Hi ${esc(creator.name)},</p>
+            <p>${
+              isPaid
+                ? `Your payout of <strong>₹${payout.amount}</strong> has been marked as paid.${paymentReference ? ` Reference: <strong>${esc(paymentReference)}</strong>.` : ''}`
+                : `Your payout request of <strong>₹${payout.amount}</strong> was marked as <strong>${status}</strong>.${['rejected', 'failed'].includes(status) ? ' The amount was returned to your available wallet balance.' : ''}`
+            }</p>
+            ${adminNotes ? `<p style="font-size:13px;color:#555;">Note: ${esc(adminNotes)}</p>` : ''}
+          </div>
+        `,
+        text: `Hi ${creator.name}, your payout of ₹${payout.amount} is now ${status}.`,
+      })
+    );
   }
 
-  notifyAdmins({
-    event: 'newUser',
-    subject: `Creator Payout ${status}: ₹${payout.amount} (${creator.name})`,
-    html: `<div style="font-family:sans-serif;padding:16px;"><p>Payout of <strong>₹${payout.amount}</strong> for <strong>${esc(creator.name)}</strong> was marked as <strong>${status}</strong>.</p></div>`,
-    text: `Creator payout ₹${payout.amount} for ${creator.name} marked as ${status}.`,
-  }).catch(() => {});
+  emailTasks.push(
+    notifyAdmins({
+      event: 'newUser',
+      subject: `Creator Payout ${status}: ₹${payout.amount} (${creator.name})`,
+      html: `<div style="font-family:sans-serif;padding:16px;"><p>Payout of <strong>₹${payout.amount}</strong> for <strong>${esc(creator.name)}</strong> was marked as <strong>${status}</strong>.</p></div>`,
+      text: `Creator payout ₹${payout.amount} for ${creator.name} marked as ${status}.`,
+    })
+  );
+
+  await Promise.allSettled(emailTasks);
+
+  try {
+    const [pendingCouponRequests, pendingPayoutRequests] = await Promise.all([
+      Creator.countDocuments({ couponRequestStatus: 'pending' }),
+      countOpenPayoutRequests(),
+    ]);
+    emitAdminEvent('creator_counts_updated', { pendingCouponRequests, pendingPayoutRequests });
+  } catch (_) {}
 
   return updated;
 }

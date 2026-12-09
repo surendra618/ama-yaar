@@ -69,9 +69,21 @@ export default function CouponsListPage() {
       key: 'usage',
       header: 'Usage',
       render: (c) => (
-        <span className="inline-flex items-center justify-center rounded-md bg-slate-100 px-2 py-0.5 text-xs font-bold text-slate-700">
-          {c.usedCount || 0} / {c.usageLimit || '∞'}
-        </span>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="inline-flex items-center justify-center rounded-md bg-slate-100 px-2 py-0.5 text-xs font-bold text-slate-700">
+            {c.usedCount || 0} / {c.usageLimit || '∞'}
+          </span>
+          {c.perUserLimit > 0 && (
+            <span className="inline-flex items-center rounded-md border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700">
+              {c.perUserLimit}x / user
+            </span>
+          )}
+          {c.newUsersOnly && (
+            <span className="inline-flex items-center rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">
+              New users
+            </span>
+          )}
+        </div>
       ),
     },
     {

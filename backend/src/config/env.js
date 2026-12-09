@@ -1,10 +1,21 @@
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '../../.env') });
 
+function cleanEnv(value) {
+  if (value === undefined || value === null) return undefined;
+  const trimmed = String(value).trim();
+  if (!trimmed) return undefined;
+  return trimmed.replace(/^(['"])(.*)\1$/, '$2').trim() || undefined;
+}
+
 const isProd = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
-const rawClientUrl = (process.env.CLIENT_URL || '').trim().replace(/\/+$/, '');
+const rawClientUrl = (cleanEnv(process.env.CLIENT_URL) || '').replace(/\/+$/, '');
+const rawPublicClientUrl = (cleanEnv(process.env.PUBLIC_CLIENT_URL) || '').replace(/\/+$/, '');
 const isLocalUrl = (url) => !url || /localhost|127\.0\.0\.1/i.test(url);
 const defaultPublicUrl = 'https://www.amayaar.in';
+const smtpUser = cleanEnv(process.env.SMTP_USER);
+const smtpPass = cleanEnv(process.env.SMTP_PASS)?.replace(/\s+/g, '');
+const smtpHost = cleanEnv(process.env.SMTP_HOST) || (/@(gmail|googlemail)\.com$/i.test(smtpUser || '') ? 'smtp.gmail.com' : undefined);
 
 module.exports = {
   nodeEnv: process.env.NODE_ENV || 'development',
@@ -12,8 +23,9 @@ module.exports = {
   clientUrl: (isProd && isLocalUrl(rawClientUrl))
     ? defaultPublicUrl
     : (rawClientUrl || (isProd ? defaultPublicUrl : 'http://localhost:5173')),
-  publicClientUrl: (process.env.PUBLIC_CLIENT_URL || '').trim().replace(/\/+$/, '') ||
-    (!isLocalUrl(rawClientUrl) ? rawClientUrl : defaultPublicUrl),
+  publicClientUrl: !isLocalUrl(rawPublicClientUrl)
+    ? rawPublicClientUrl
+    : (!isLocalUrl(rawClientUrl) ? rawClientUrl : defaultPublicUrl),
   adminUrl: process.env.ADMIN_URL || 'http://localhost:5174',
   mongoUri: (process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/ama-yaar').trim(),
   jwt: {
@@ -36,10 +48,10 @@ module.exports = {
     webhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET || '',
   },
   smtp: {
-    host: process.env.SMTP_HOST ? process.env.SMTP_HOST.trim() : undefined,
-    port: Number(process.env.SMTP_PORT) || 587,
-    user: process.env.SMTP_USER ? process.env.SMTP_USER.trim() : undefined,
-    pass: process.env.SMTP_PASS ? process.env.SMTP_PASS.replace(/\s+/g, '') : undefined,
+    host: smtpHost,
+    port: Number(cleanEnv(process.env.SMTP_PORT)) || 587,
+    user: smtpUser,
+    pass: smtpPass,
   },
   adminSeed: {
     email: process.env.ADMIN_SEED_EMAIL || 'admin@ama-yaar.com',

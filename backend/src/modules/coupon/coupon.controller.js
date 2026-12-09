@@ -8,7 +8,7 @@ const list = asyncHandler(async (req, res) => {
 });
 
 const getActiveCoupons = asyncHandler(async (req, res) => {
-  const items = await service.listPublicActive();
+  const items = await service.listPublicActive(req.user?.id || null);
   res.status(200).json(new ApiResponse(200, items, 'Active coupons retrieved'));
 });
 
@@ -18,7 +18,7 @@ const getById = asyncHandler(async (req, res) => {
 });
 
 const validateCoupon = asyncHandler(async (req, res) => {
-  const data = await service.validateCoupon(req.body);
+  const data = await service.validateCoupon({ ...req.body, userId: req.user?.id || null });
   res.status(200).json(new ApiResponse(200, data, 'Coupon valid'));
 });
 

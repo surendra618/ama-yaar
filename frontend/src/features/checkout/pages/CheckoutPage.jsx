@@ -1174,10 +1174,17 @@ export default function CheckoutPage() {
                           <button
                             key={c._id || c.code}
                             type="button"
+                            disabled={c.alreadyUsed || actionLoading}
                             onClick={() => dispatch(applyCoupon(c.code))}
-                            className="rounded-md border border-neutral-200 bg-white hover:bg-neutral-100 px-2 py-1 text-[10px] font-black uppercase tracking-wider text-black hover:border-black transition active:scale-95 flex items-center gap-1 shadow-2xs cursor-pointer"
+                            className={`rounded-md border px-2 py-1 text-[10px] font-black uppercase tracking-wider flex items-center gap-1 shadow-2xs transition ${
+                              c.alreadyUsed
+                                ? 'border-neutral-200 bg-neutral-100 text-neutral-400 cursor-not-allowed line-through'
+                                : 'border-neutral-200 bg-white hover:bg-neutral-100 text-black hover:border-black active:scale-95 cursor-pointer'
+                            }`}
                             title={
-                              c.discountType === 'percentage'
+                              c.alreadyUsed
+                                ? c.ineligibleReason || 'Already used'
+                                : c.discountType === 'percentage'
                                 ? `${c.discountValue}% OFF (Min: ₹${c.minOrderValue || 0})`
                                 : c.discountType === 'fixed'
                                 ? `₹${c.discountValue} OFF (Min: ₹${c.minOrderValue || 0})`
@@ -1186,7 +1193,13 @@ export default function CheckoutPage() {
                           >
                             <span>+{c.code}</span>
                             <span className="text-[9px] text-neutral-500 font-medium">
-                              ({c.discountType === 'percentage' ? `${c.discountValue}%` : c.discountType === 'fixed' ? `₹${c.discountValue}` : 'Free Ship'})
+                              ({c.alreadyUsed
+                                ? 'Used'
+                                : c.discountType === 'percentage'
+                                ? `${c.discountValue}%`
+                                : c.discountType === 'fixed'
+                                ? `₹${c.discountValue}`
+                                : 'Free Ship'})
                             </span>
                           </button>
                         ))}

@@ -25,6 +25,7 @@ import {
   EyeOff,
   Link2,
   Phone,
+  Smartphone,
   Mail,
 } from 'lucide-react';
 import api from '../../../lib/axios';
@@ -133,6 +134,7 @@ export default function DeliverySettingsPage() {
     gstPlatformFeeRateMode: 'goods',
     gstPlatformFeeRate: 18,
     creatorCommissionBase: 'excl_gst',
+    phoneLoginEnabled: true,
   });
 
   const [previewSubtotal, setPreviewSubtotal] = useState(399);
@@ -225,6 +227,7 @@ export default function DeliverySettingsPage() {
           gstPlatformFeeRateMode: data.gstPlatformFeeRateMode === 'fixed' ? 'fixed' : 'goods',
           gstPlatformFeeRate: data.gstPlatformFeeRate ?? 18,
           creatorCommissionBase: data.creatorCommissionBase === 'incl_gst' ? 'incl_gst' : 'excl_gst',
+          phoneLoginEnabled: data.phoneLoginEnabled ?? true,
         });
       }
     } catch (err) {
@@ -402,6 +405,7 @@ export default function DeliverySettingsPage() {
         gstPlatformFeeRateMode: formData.gstPlatformFeeRateMode === 'fixed' ? 'fixed' : 'goods',
         gstPlatformFeeRate: Math.min(100, Math.max(0, Number(formData.gstPlatformFeeRate) || 0)),
         creatorCommissionBase: formData.creatorCommissionBase === 'incl_gst' ? 'incl_gst' : 'excl_gst',
+        phoneLoginEnabled: Boolean(formData.phoneLoginEnabled),
       };
 
       const res = await api.put('/settings/delivery', payload);
@@ -453,6 +457,7 @@ export default function DeliverySettingsPage() {
     { id: 'shiprocket', label: 'Shiprocket', icon: Box, live: formData.shiprocketEnabled },
     { id: 'logixwave', label: 'LogixWave OS', icon: Zap, iconClass: 'text-amber-500', badge: 'Own Platform' },
     { id: 'contact', label: 'Contact & Support Info', icon: Phone },
+    { id: 'auth', label: 'Customer Login', icon: Smartphone, live: formData.phoneLoginEnabled },
     { id: 'preview', label: 'Storefront Live Preview', icon: Eye },
   ];
 
@@ -2012,6 +2017,81 @@ export default function DeliverySettingsPage() {
             >
               <Save className="h-3.5 w-3.5" />
               {saving ? 'Saving...' : 'Save Contact Info'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* TAB: CUSTOMER LOGIN */}
+      {activeTab === 'auth' && (
+        <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-xs space-y-6">
+          <div className="border-b border-slate-100 pb-3">
+            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+              <Smartphone className="h-4 w-4 text-indigo-600" /> Storefront Customer Login Options
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Control whether shoppers can sign in or register using their mobile phone number (OTP) in the Kwik Pass modal and Login page.
+            </p>
+          </div>
+
+          <div
+            onClick={() => handleChange('phoneLoginEnabled', !formData.phoneLoginEnabled)}
+            className="flex items-center justify-between gap-4 rounded-xl border border-slate-200 bg-slate-50/60 p-4 hover:bg-slate-50 cursor-pointer transition select-none"
+          >
+            <div className="flex items-start gap-3.5">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-700">
+                <Smartphone className="h-4 w-4" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h4 className="text-xs font-bold text-slate-900">Mobile Number Login (OTP)</h4>
+                  <span
+                    className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
+                      formData.phoneLoginEnabled
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : 'bg-slate-100 text-slate-500 border-slate-200'
+                    }`}
+                  >
+                    {formData.phoneLoginEnabled ? 'Enabled' : 'Disabled'}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 mt-1 max-w-2xl leading-relaxed">
+                  {formData.phoneLoginEnabled
+                    ? 'Customers see the Mobile OTP option alongside Email OTP and Google Sign-In.'
+                    : 'Mobile Number login is hidden on the storefront. Customers can sign in with Email OTP, Password, or Google.'}
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              role="switch"
+              aria-checked={Boolean(formData.phoneLoginEnabled)}
+              onClick={(e) => {
+                e.stopPropagation();
+                handleChange('phoneLoginEnabled', !formData.phoneLoginEnabled);
+              }}
+              className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                formData.phoneLoginEnabled ? 'bg-indigo-600' : 'bg-slate-300'
+              }`}
+            >
+              <span
+                className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
+                  formData.phoneLoginEnabled ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
+            </button>
+          </div>
+
+          <div className="flex justify-end pt-2 border-t border-slate-100">
+            <button
+              type="button"
+              onClick={handleSubmit}
+              disabled={saving}
+              className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-indigo-700 disabled:opacity-50 transition cursor-pointer"
+            >
+              <Save className="h-3.5 w-3.5" />
+              {saving ? 'Saving...' : 'Save Login Settings'}
             </button>
           </div>
         </div>

@@ -128,14 +128,21 @@ export default function CouponsPage() {
                   </div>
 
                   <button
+                    disabled={coupon.alreadyUsed}
                     onClick={() => handleCopy(coupon.code)}
                     className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-black uppercase tracking-wider transition ${
-                      isCopied
+                      coupon.alreadyUsed
+                        ? 'bg-neutral-200 text-neutral-500 cursor-not-allowed'
+                        : isCopied
                         ? 'bg-emerald-600 text-white'
                         : 'bg-black text-white hover:bg-neutral-800'
                     }`}
                   >
-                    {isCopied ? (
+                    {coupon.alreadyUsed ? (
+                      <>
+                        <AlertCircle className="h-3.5 w-3.5" /> {coupon.ineligibleReason || 'Already Used'}
+                      </>
+                    ) : isCopied ? (
                       <>
                         <Check className="h-3.5 w-3.5" /> Copied!
                       </>
