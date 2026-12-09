@@ -65,7 +65,7 @@ export function getMediaUrl(path, fallbackName = '') {
     api.defaults.baseURL ||
     import.meta.env.VITE_API_BASE_URL ||
     (import.meta.env.MODE === 'production'
-      ? 'https://ama-yaar-backend-live.vercel.app/api/v1'
+      ? 'https://ama-yaar.vercel.app/api/v1'
       : 'http://localhost:5005/api/v1');
 
   const origin = base.replace(/\/api\/v1\/?$/, '');

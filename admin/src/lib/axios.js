@@ -10,7 +10,7 @@ const sanitizeUrl = (url) => {
     .replace(/\/+$/, '');
 };
 
-const LIVE_API = 'https://ama-yaar-backend-live.vercel.app/api/v1';
+const LIVE_API = 'https://ama-yaar.vercel.app/api/v1';
 const RETIRED_API = 'https://ama-yaar-backend-dev.vercel.app/api/v1';
 
 const getApiBaseUrl = () => {
