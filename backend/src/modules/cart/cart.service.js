@@ -295,7 +295,7 @@ async function clearCart(userId) {
   return getCart(userId);
 }
 
-async function applyCoupon(userId, { code }) {
+async function applyCoupon(userId, { code, phone = null }) {
   if (!code) throw new ApiError(400, 'Coupon code is required');
 
   const coupon = await Coupon.findOne({ code: code.toUpperCase().trim(), isActive: true });
@@ -310,7 +310,7 @@ async function applyCoupon(userId, { code }) {
     .filter((item) => item.product && item.product.isActive !== false && !item.product.isDeleted)
     .reduce((acc, item) => acc + resolveItemPrice(item.product, item.variant) * item.quantity, 0);
 
-  await couponService.assertCouponEligible(coupon, { userId, subtotal, checkMinOrder: true });
+  await couponService.assertCouponEligible(coupon, { userId, phone, subtotal, checkMinOrder: true });
 
   cart.coupon = coupon._id;
   await cart.save();

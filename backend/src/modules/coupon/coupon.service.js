@@ -1,7 +1,18 @@
 const Coupon = require('./coupon.model');
 const Order = require('../order/order.model');
+const User = require('../user/user.model');
 const { Creator } = require('../creator/creator.model');
 const ApiError = require('../../utils/ApiError');
+
+function normalizePhone(phone) {
+  const digits = String(phone || '').replace(/\D/g, '');
+  if (digits.length < 10) return '';
+  return digits.slice(-10);
+}
+
+function buildPhoneMatcher(tenDigits) {
+  return new RegExp(`${tenDigits.split('').join('\\D*')}$`);
+}
 
 function resolvePerUserLimit(coupon) {
   if (coupon?.perUserLimit !== undefined && coupon?.perUserLimit !== null) {
@@ -14,30 +25,83 @@ function resolvePerUserLimit(coupon) {
   return 0;
 }
 
-function buildUsedOrderFilter(userId, code = null) {
+function resolveRestrictByPhone(coupon) {
+  if (coupon?.restrictByPhone !== undefined && coupon?.restrictByPhone !== null) {
+    return Boolean(coupon.restrictByPhone);
+  }
+  return Boolean(coupon?.newUsersOnly) || /^NEWUSER/i.test(String(coupon?.code || '').trim());
+}
+
+function buildUsedOrderFilter({ userIds = [], phones = [], code = null } = {}) {
+  const paymentOr = [
+    { 'paymentInfo.provider': 'cod' },
+    { 'paymentInfo.status': { $in: ['paid', 'refunded', 'refund_pending'] } },
+    { couponCounted: true },
+  ];
   const filter = {
-    user: userId,
     status: { $ne: 'cancelled' },
-    $or: [
-      { 'paymentInfo.provider': 'cod' },
-      { 'paymentInfo.status': { $in: ['paid', 'refunded', 'refund_pending'] } },
-      { couponCounted: true },
-    ],
+    $and: [{ $or: paymentOr }],
   };
+  const identityOr = [];
+  if (userIds.length) identityOr.push({ user: { $in: userIds } });
+  if (phones.length) {
+    identityOr.push({ 'shippingAddress.phone': { $in: phones.map(buildPhoneMatcher) } });
+  }
+  if (identityOr.length) {
+    filter.$and.push({ $or: identityOr });
+  }
   if (code) {
     filter.couponCode = String(code).toUpperCase().trim();
   }
   return filter;
 }
 
-async function getUserCouponUsageCount(userId, code) {
-  if (!userId || !code) return 0;
-  return Order.countDocuments(buildUsedOrderFilter(userId, code));
+async function resolveIdentityScope({ userId = null, phone = null, includePhone = false } = {}) {
+  const userIds = userId ? [userId] : [];
+  const phones = [];
+  const seenPhones = new Set();
+  const addPhone = (raw) => {
+    const norm = normalizePhone(raw);
+    if (norm && !seenPhones.has(norm)) {
+      seenPhones.add(norm);
+      phones.push(norm);
+    }
+  };
+
+  if (includePhone) {
+    addPhone(phone);
+    if (userId) {
+      const userDoc = await User.findById(userId).select('phone').lean();
+      addPhone(userDoc?.phone);
+    }
+    if (phones.length > 0) {
+      const matchers = phones.map(buildPhoneMatcher);
+      const matchingUsers = await User.find({ phone: { $in: matchers } }).select('_id').lean();
+      const seenIds = new Set(userIds.map((id) => String(id)));
+      matchingUsers.forEach((u) => {
+        if (u?._id && !seenIds.has(String(u._id))) {
+          seenIds.add(String(u._id));
+          userIds.push(u._id);
+        }
+      });
+    }
+  }
+
+  return { userIds, phones };
 }
 
-async function hasUserPreviousOrders(userId) {
-  if (!userId) return false;
-  return Boolean(await Order.exists(buildUsedOrderFilter(userId)));
+async function getUserCouponUsageCount(userId, code, { phone = null, includePhone = false } = {}) {
+  if ((!userId && !phone) || !code) return 0;
+  const { userIds, phones } = await resolveIdentityScope({ userId, phone, includePhone });
+  if (!userIds.length && !phones.length) return 0;
+  return Order.countDocuments(buildUsedOrderFilter({ userIds, phones, code }));
+}
+
+async function hasUserPreviousOrders(userId, { phone = null, includePhone = false } = {}) {
+  if (!userId && !phone) return false;
+  const { userIds, phones } = await resolveIdentityScope({ userId, phone, includePhone });
+  if (!userIds.length && !phones.length) return false;
+  return Boolean(await Order.exists(buildUsedOrderFilter({ userIds, phones })));
 }
 
 function serializeCoupon(coupon) {
@@ -47,13 +111,14 @@ function serializeCoupon(coupon) {
     ...plain,
     perUserLimit: resolvePerUserLimit(plain),
     newUsersOnly: Boolean(plain.newUsersOnly),
+    restrictByPhone: resolveRestrictByPhone(plain),
   };
 }
 
 /**
- * Verify a coupon is valid and eligible for the given user and subtotal.
+ * Verify a coupon is valid and eligible for the given user, shipping phone, and subtotal.
  */
-async function assertCouponEligible(coupon, { userId = null, subtotal = 0, checkMinOrder = true } = {}) {
+async function assertCouponEligible(coupon, { userId = null, phone = null, subtotal = 0, checkMinOrder = true } = {}) {
   if (!coupon || !coupon.isActive) {
     throw new ApiError(400, coupon?.code ? `Coupon ${coupon.code} is no longer active.` : 'Invalid coupon code');
   }
@@ -67,18 +132,20 @@ async function assertCouponEligible(coupon, { userId = null, subtotal = 0, check
     throw new ApiError(400, 'Coupon usage limit reached');
   }
 
-  if (userId) {
-    if (await Creator.exists({ user: userId, couponCode: coupon.code })) {
+  if (userId || phone) {
+    if (userId && (await Creator.exists({ user: userId, couponCode: coupon.code }))) {
       throw new ApiError(400, 'You cannot use your own creator coupon.');
     }
 
-    if (coupon.newUsersOnly && (await hasUserPreviousOrders(userId))) {
+    const includePhone = resolveRestrictByPhone(coupon);
+
+    if (coupon.newUsersOnly && (await hasUserPreviousOrders(userId, { phone, includePhone }))) {
       throw new ApiError(400, `Coupon ${coupon.code} is only valid for new users on their first order.`);
     }
 
     const perUserLimit = resolvePerUserLimit(coupon);
     if (perUserLimit > 0) {
-      const usedByUser = await getUserCouponUsageCount(userId, coupon.code);
+      const usedByUser = await getUserCouponUsageCount(userId, coupon.code, { phone, includePhone });
       if (usedByUser >= perUserLimit) {
         throw new ApiError(
           400,
@@ -138,10 +205,9 @@ function isCreatorCoupon(code, { exact, patterns }) {
 }
 
 async function listPublicActive(userId = null) {
-  const [items, creators, userOrders] = await Promise.all([
+  const [items, creators] = await Promise.all([
     list({ activeOnly: 'true' }),
     Creator.find({}).select('couponCode creatorCode').lean(),
-    userId ? Order.find(buildUsedOrderFilter(userId)).select('couponCode').lean() : Promise.resolve([]),
   ]);
 
   const rules = creatorCouponPatterns(creators);
@@ -149,18 +215,34 @@ async function listPublicActive(userId = null) {
 
   if (!userId) return publicItems;
 
-  const hasPriorOrder = userOrders.length > 0;
-  const userUsageCounts = new Map();
-  userOrders.forEach((o) => {
-    const code = String(o.couponCode || '').toUpperCase().trim();
-    if (code) userUsageCounts.set(code, (userUsageCounts.get(code) || 0) + 1);
-  });
+  const { userIds: phoneUserIds, phones } = await resolveIdentityScope({ userId, includePhone: true });
+  const [accountOrders, phoneOrders] = await Promise.all([
+    Order.find(buildUsedOrderFilter({ userIds: [userId] })).select('couponCode').lean(),
+    (phoneUserIds.length > 1 || phones.length > 0)
+      ? Order.find(buildUsedOrderFilter({ userIds: phoneUserIds, phones })).select('couponCode').lean()
+      : Promise.resolve(null),
+  ]);
+
+  const countByCode = (orders) => {
+    const map = new Map();
+    (orders || []).forEach((o) => {
+      const code = String(o.couponCode || '').toUpperCase().trim();
+      if (code) map.set(code, (map.get(code) || 0) + 1);
+    });
+    return map;
+  };
+
+  const accountCounts = countByCode(accountOrders);
+  const phoneCounts = phoneOrders ? countByCode(phoneOrders) : accountCounts;
+  const hasAccountPriorOrder = accountOrders.length > 0;
+  const hasPhonePriorOrder = phoneOrders ? phoneOrders.length > 0 : hasAccountPriorOrder;
 
   return publicItems.map((coupon) => {
     const perUserLimit = resolvePerUserLimit(coupon);
-    const usedByUser = userUsageCounts.get(coupon.code) || 0;
+    const usePhoneCheck = resolveRestrictByPhone(coupon);
+    const usedByUser = (usePhoneCheck ? phoneCounts : accountCounts).get(coupon.code) || 0;
     const limitReached = perUserLimit > 0 && usedByUser >= perUserLimit;
-    const newUserBlocked = Boolean(coupon.newUsersOnly) && hasPriorOrder;
+    const newUserBlocked = Boolean(coupon.newUsersOnly) && (usePhoneCheck ? hasPhonePriorOrder : hasAccountPriorOrder);
     const globalLimitReached = coupon.usageLimit > 0 && coupon.usedCount >= coupon.usageLimit;
     const alreadyUsed = limitReached || newUserBlocked || globalLimitReached;
     let ineligibleReason = null;
@@ -187,13 +269,13 @@ async function getById(id) {
   return serializeCoupon(doc);
 }
 
-async function validateCoupon({ code, cartTotal = 0, userId = null }) {
+async function validateCoupon({ code, cartTotal = 0, userId = null, phone = null }) {
   if (!code) throw new ApiError(400, 'Coupon code is required');
 
   const coupon = await Coupon.findOne({ code: code.toUpperCase().trim(), isActive: true });
   if (!coupon) throw new ApiError(404, 'Invalid coupon code');
 
-  await assertCouponEligible(coupon, { userId, subtotal: cartTotal, checkMinOrder: true });
+  await assertCouponEligible(coupon, { userId, phone, subtotal: cartTotal, checkMinOrder: true });
 
   let discount = 0;
   if (coupon.discountType === 'percentage') {
@@ -214,9 +296,28 @@ async function validateCoupon({ code, cartTotal = 0, userId = null }) {
       minOrderValue: coupon.minOrderValue,
       perUserLimit: resolvePerUserLimit(coupon),
       newUsersOnly: Boolean(coupon.newUsersOnly),
+      restrictByPhone: resolveRestrictByPhone(coupon),
     },
     discount: Math.round(discount),
   };
+}
+
+function assertCouponRuleIntegrity({ discountType, discountValue = 0, minOrderValue = 0, maxDiscount, startDate, expiryDate }) {
+  if (Number(discountValue) < 0) {
+    throw new ApiError(400, 'Discount value cannot be negative');
+  }
+  if (discountType === 'percentage' && Number(discountValue) > 100) {
+    throw new ApiError(400, 'Percentage discount must be between 0 and 100');
+  }
+  if (Number(minOrderValue) < 0) {
+    throw new ApiError(400, 'Minimum order value cannot be negative');
+  }
+  if (maxDiscount !== undefined && maxDiscount !== null && Number(maxDiscount) < 0) {
+    throw new ApiError(400, 'Max discount cannot be negative');
+  }
+  if (startDate && expiryDate && new Date(expiryDate) < new Date(startDate)) {
+    throw new ApiError(400, 'Expiry date must be on or after start date');
+  }
 }
 
 async function create(data) {
@@ -230,12 +331,19 @@ async function create(data) {
   if (payload.newUsersOnly !== undefined) {
     payload.newUsersOnly = Boolean(payload.newUsersOnly);
   }
+  if (payload.restrictByPhone !== undefined) {
+    payload.restrictByPhone = Boolean(payload.restrictByPhone);
+  }
+  assertCouponRuleIntegrity(payload);
   const existing = await Coupon.findOne({ code: payload.code });
   if (existing) throw new ApiError(409, 'Coupon with this code already exists');
   return serializeCoupon(await Coupon.create(payload));
 }
 
 async function update(id, data) {
+  const existing = await Coupon.findById(id);
+  if (!existing) throw new ApiError(404, 'Coupon not found');
+
   const payload = { ...data };
   if (payload.code) payload.code = payload.code.toUpperCase().trim();
   if (payload.perUserLimit !== undefined) {
@@ -246,8 +354,20 @@ async function update(id, data) {
   if (payload.newUsersOnly !== undefined) {
     payload.newUsersOnly = Boolean(payload.newUsersOnly);
   }
+  if (payload.restrictByPhone !== undefined) {
+    payload.restrictByPhone = Boolean(payload.restrictByPhone);
+  }
+
+  assertCouponRuleIntegrity({
+    discountType: payload.discountType ?? existing.discountType,
+    discountValue: payload.discountValue ?? existing.discountValue,
+    minOrderValue: payload.minOrderValue ?? existing.minOrderValue,
+    maxDiscount: payload.maxDiscount !== undefined ? payload.maxDiscount : existing.maxDiscount,
+    startDate: payload.startDate ?? existing.startDate,
+    expiryDate: payload.expiryDate ?? existing.expiryDate,
+  });
+
   const doc = await Coupon.findByIdAndUpdate(id, payload, { new: true, runValidators: true });
-  if (!doc) throw new ApiError(404, 'Coupon not found');
   return serializeCoupon(doc);
 }
 

@@ -323,9 +323,14 @@ export default function CardSliderFormPage() {
 
           {/* Card Cover Image */}
           <div className="space-y-2 pt-2 border-t border-slate-100">
-            <label className="block text-xs font-bold uppercase tracking-wider text-slate-700">
-              Card Cover Image <span className="text-rose-500">*</span>
-            </label>
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
+              <label className="block text-xs font-bold uppercase tracking-wider text-slate-700">
+                Card Cover Image <span className="text-rose-500">*</span>
+              </label>
+              <span className="inline-flex items-center rounded-md bg-slate-100 border border-slate-200/80 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                Recommended: 750 × 1050 px or 900 × 1200 px (5:7 / 3:4 Portrait)
+              </span>
+            </div>
             <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
               <div className="relative h-44 w-32 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-50 shadow-2xs">
                 {form.image ? (

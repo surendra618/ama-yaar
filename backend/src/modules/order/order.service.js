@@ -33,8 +33,8 @@ const {
 
 // Check a cart coupon again at the moment the order is placed: it may have expired,
 // run out of uses or stopped qualifying since it was added to the cart.
-async function assertCouponUsable(coupon, { subtotal, userId }) {
-  return couponService.assertCouponEligible(coupon, { userId, subtotal, checkMinOrder: true });
+async function assertCouponUsable(coupon, { subtotal, userId, phone = null }) {
+  return couponService.assertCouponEligible(coupon, { userId, phone, subtotal, checkMinOrder: true });
 }
 
 // Use up one of the coupon's uses, only while uses remain. Returns false if none are left.
@@ -251,7 +251,7 @@ async function createOrder(userId, payload = {}) {
 
   if (cart && cart.coupon) {
     const c = cart.coupon;
-    await assertCouponUsable(c, { subtotal, userId: finalUserId });
+    await assertCouponUsable(c, { subtotal, userId: finalUserId, phone: finalAddress?.phone });
     if (c.discountType === 'percentage') {
       couponDiscount = (subtotal * c.discountValue) / 100;
       if (c.maxDiscount) couponDiscount = Math.min(couponDiscount, c.maxDiscount);

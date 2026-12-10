@@ -1443,6 +1443,9 @@ export default function ProductFormPage() {
                             }}
                           />
                         </label>
+                        <span className="text-[10px] font-semibold text-slate-500 bg-slate-100 border border-slate-200/80 px-2 py-0.5 rounded">
+                          900 × 1260 px (5:7 Portrait)
+                        </span>
                         <button
                           type="button"
                           onClick={() =>
@@ -2498,10 +2501,15 @@ export default function ProductFormPage() {
           {!collapsed.images && (
             <div className="p-5 space-y-4">
               {/* Option A: Direct File Upload */}
-              <div className="space-y-1">
-                <span className="text-[11px] font-semibold text-slate-600 flex items-center gap-1.5">
-                  <Upload className="h-3.5 w-3.5 text-black" /> Option A: Select File(s) from Computer
-                </span>
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <span className="text-[11px] font-semibold text-slate-600 flex items-center gap-1.5">
+                    <Upload className="h-3.5 w-3.5 text-black" /> Option A: Select File(s) from Computer
+                  </span>
+                  <span className="inline-flex items-center rounded-md bg-slate-100 border border-slate-200/80 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                    Recommended: 900 × 1260 px or 1080 × 1440 px (5:7 Portrait)
+                  </span>
+                </div>
                 <label
                   className="relative flex flex-col items-center justify-center rounded-md border border-dashed border-slate-300 bg-slate-50 p-3.5 text-center cursor-pointer hover:bg-slate-100/70 hover:border-slate-400 transition data-[dragging=true]:border-black data-[dragging=true]:bg-slate-100"
                   {...fileDropProps(handleFileUpload, {

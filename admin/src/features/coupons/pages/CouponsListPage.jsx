@@ -83,6 +83,11 @@ export default function CouponsListPage() {
               New users
             </span>
           )}
+          {c.restrictByPhone && (
+            <span className="inline-flex items-center rounded-md border border-sky-200 bg-sky-50 px-1.5 py-0.5 text-[10px] font-bold text-sky-700">
+              Phone check
+            </span>
+          )}
         </div>
       ),
     },

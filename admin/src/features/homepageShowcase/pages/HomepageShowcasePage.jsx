@@ -874,8 +874,13 @@ export default function HomepageShowcasePage() {
 
               {/* Image Input & Upload */}
               <div className="space-y-2">
-                <label className="block text-xs font-bold text-slate-700">Card 1 Image</label>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <label className="block text-xs font-bold text-slate-700">Card 1 Image</label>
+                  <span className="inline-flex items-center rounded-md bg-slate-100 border border-slate-200/80 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                    Recommended: 1200 × 1000 px (6:5, subject centered)
+                  </span>
+                </div>
+                <div className="flex flex-col sm:flex-row gap-2">
                   <input
                     type="text"
                     value={workoutData.card1?.image || ''}
@@ -1004,8 +1009,13 @@ export default function HomepageShowcasePage() {
 
               {/* Image Input & Upload */}
               <div className="space-y-2">
-                <label className="block text-xs font-bold text-slate-700">Card 2 Image</label>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <label className="block text-xs font-bold text-slate-700">Card 2 Image</label>
+                  <span className="inline-flex items-center rounded-md bg-slate-100 border border-slate-200/80 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                    Recommended: 1200 × 1000 px (6:5, subject centered)
+                  </span>
+                </div>
+                <div className="flex flex-col sm:flex-row gap-2">
                   <input
                     type="text"
                     value={workoutData.card2?.image || ''}
@@ -1577,11 +1587,16 @@ export default function HomepageShowcasePage() {
 
             {/* Banner Image Upload & URL */}
             <div className="space-y-3">
-              <label className="block text-xs font-bold uppercase text-slate-700">
-                Banner Graphic Image *
-              </label>
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <label className="block text-xs font-bold uppercase text-slate-700">
+                  Banner Graphic Image *
+                </label>
+                <span className="inline-flex items-center rounded-md bg-slate-100 border border-slate-200/80 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                  Recommended: 1920 × 500 px (1920:500)
+                </span>
+              </div>
               <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
-                <div className="md:col-span-8 flex gap-2">
+                <div className="md:col-span-8 flex flex-col sm:flex-row gap-2">
                   <div className="relative flex-1">
                     <input
                       type="text"
@@ -2343,10 +2358,15 @@ export default function HomepageShowcasePage() {
 
                 {/* Avatar Image */}
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Customer Photo / Avatar
-                  </label>
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1.5">
+                    <label className="block text-xs font-bold text-slate-700">
+                      Customer Photo / Avatar
+                    </label>
+                    <span className="inline-flex items-center rounded-md bg-slate-100 border border-slate-200/80 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                      Recommended: 200 × 200 px or 400 × 400 px (1:1 Square)
+                    </span>
+                  </div>
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-3">
                     {editingReview.avatar ? (
                       <img
                         src={getMediaUrl(editingReview.avatar)}
@@ -2530,10 +2550,15 @@ export default function HomepageShowcasePage() {
 
                 {/* Product Thumbnail */}
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Product Image Thumbnail
-                  </label>
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1.5">
+                    <label className="block text-xs font-bold text-slate-700">
+                      Product Image Thumbnail
+                    </label>
+                    <span className="inline-flex items-center rounded-md bg-slate-100 border border-slate-200/80 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                      Recommended: 400 × 400 px or 800 × 800 px (1:1 Square)
+                    </span>
+                  </div>
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-3">
                     {editingReview.product?.image ? (
                       <img
                         src={getMediaUrl(editingReview.product.image)}

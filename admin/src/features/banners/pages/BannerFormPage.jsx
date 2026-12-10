@@ -264,7 +264,7 @@ export default function BannerFormPage() {
 
           {/* 1. DESKTOP BANNER IMAGE UPLOAD */}
           <div className="space-y-2 rounded-lg border border-slate-200 bg-white p-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
               <label className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
                 <Monitor className="h-4 w-4 text-slate-700" />
                 1. Desktop Banner Image <span className="text-rose-500">*</span>
@@ -340,7 +340,7 @@ export default function BannerFormPage() {
 
           {/* 2. MOBILE BANNER IMAGE UPLOAD */}
           <div className="space-y-2 rounded-lg border border-slate-200 bg-white p-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
               <label className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
                 <Smartphone className="h-4 w-4 text-slate-700" />
                 2. Mobile Banner Image (Optional)

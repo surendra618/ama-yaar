@@ -16,6 +16,7 @@ const emptyForm = {
   usageLimit: '',
   perUserLimit: '',
   newUsersOnly: false,
+  restrictByPhone: false,
   isActive: true,
 };
 
@@ -47,6 +48,7 @@ export default function CouponFormPage() {
         usageLimit: current.usageLimit ?? '',
         perUserLimit: current.perUserLimit ?? '',
         newUsersOnly: Boolean(current.newUsersOnly),
+        restrictByPhone: Boolean(current.restrictByPhone),
         isActive: current.isActive !== false,
       });
     }
@@ -67,6 +69,7 @@ export default function CouponFormPage() {
       usageLimit: Number(form.usageLimit) || 0,
       perUserLimit: Number(form.perUserLimit) || 0,
       newUsersOnly: Boolean(form.newUsersOnly),
+      restrictByPhone: Boolean(form.restrictByPhone),
     };
     const action = isEdit ? updateCoupon({ id, payload }) : createCoupon(payload);
     const result = await dispatch(action);
@@ -111,7 +114,15 @@ export default function CouponFormPage() {
 
           {form.discountType !== 'freeDelivery' && (
             <FormField label={form.discountType === 'percentage' ? 'Discount %' : 'Discount ₹'} required>
-              <Input type="number" name="discountValue" required min="0" value={form.discountValue} onChange={handleChange} />
+              <Input
+                type="number"
+                name="discountValue"
+                required
+                min="0"
+                max={form.discountType === 'percentage' ? '100' : undefined}
+                value={form.discountValue}
+                onChange={handleChange}
+              />
             </FormField>
           )}
         </div>
@@ -130,7 +141,7 @@ export default function CouponFormPage() {
             <Input type="date" name="startDate" required value={form.startDate} onChange={handleChange} />
           </FormField>
           <FormField label="Expiry Date" required>
-            <Input type="date" name="expiryDate" required value={form.expiryDate} onChange={handleChange} />
+            <Input type="date" name="expiryDate" required min={form.startDate || undefined} value={form.expiryDate} onChange={handleChange} />
           </FormField>
         </div>
 
@@ -153,6 +164,17 @@ export default function CouponFormPage() {
               className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
             />
             New users only (first order only)
+          </label>
+
+          <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
+            <input
+              type="checkbox"
+              name="restrictByPhone"
+              checked={form.restrictByPhone}
+              onChange={handleChange}
+              className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+            />
+            Block same phone across accounts
           </label>
 
           <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
