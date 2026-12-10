@@ -116,6 +116,7 @@ const settingSchema = new mongoose.Schema(
 
     // 6b. Storefront Authentication Preferences
     phoneLoginEnabled: { type: Boolean, default: true },
+    productOffersSeeded: { type: Boolean, default: false },
 
     // 7. Storefront Contact & Support Info
     contactPhone: { type: String, default: '+91 98765 43210 / +91 88000 11223' },

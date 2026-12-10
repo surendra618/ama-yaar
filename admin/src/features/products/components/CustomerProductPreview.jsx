@@ -16,13 +16,6 @@ import getMediaUrl from '../../../utils/mediaUrl';
 import api from '../../../lib/axios';
 import SizeChartPreviewModal from './SizeChartPreviewModal';
 
-const OFFERS = [
-  { discount: '₹150 OFF', condition: 'Prepaid above ₹1849', code: 'LEVEL1FLEX' },
-  { discount: '₹300 OFF', condition: 'Prepaid above ₹2699', code: 'LEVEL2FLEX' },
-  { discount: '₹550 OFF', condition: 'Prepaid above ₹3599', code: 'LEVEL3FLEX' },
-  { discount: '₹850 OFF', condition: 'Prepaid above ₹4999', code: 'LEVEL4FLEX' },
-];
-
 function stockFor(product, size, color) {
   if (!product) return 0;
   if (size && Array.isArray(product.variants) && product.variants.length > 0) {
@@ -49,6 +42,7 @@ export default function CustomerProductPreview({ open, product, categoryName, re
   const [pincodeError, setPincodeError] = useState('');
   const [reviews, setReviews] = useState([]);
   const [reviewStats, setReviewStats] = useState(null);
+  const [offers, setOffers] = useState([]);
 
   const colorOptions = useMemo(
     () => (Array.isArray(product?.colorOptions) ? product.colorOptions.filter((color) => color?.name) : []),
@@ -90,11 +84,14 @@ export default function CustomerProductPreview({ open, product, categoryName, re
     Promise.all([
       api.get('/reviews', { params: { product: product._id, limit: 8 }, skipLoader: true, skipErrorToast: true }).catch(() => null),
       api.get(`/reviews/stats/${product._id}`, { skipLoader: true, skipErrorToast: true }).catch(() => null),
-    ]).then(([reviewsRes, statsRes]) => {
+      api.get('/product-offers/public', { skipLoader: true, skipErrorToast: true }).catch(() => null),
+    ]).then(([reviewsRes, statsRes, offersRes]) => {
       if (cancelled) return;
       const list = reviewsRes?.data?.data?.reviews || reviewsRes?.data?.reviews || [];
       setReviews(Array.isArray(list) ? list : []);
       setReviewStats(statsRes?.data?.data || null);
+      const offerList = offersRes?.data?.data;
+      setOffers(Array.isArray(offerList) ? offerList : []);
     });
     return () => {
       cancelled = true;
@@ -348,23 +345,27 @@ export default function CustomerProductPreview({ open, product, categoryName, re
                 </div>
               </div>
 
-              <div className="space-y-2 border-t border-neutral-200 pt-3.5">
-                <span className="block text-[11px] font-bold uppercase tracking-wider text-neutral-500">Available Offers</span>
-                <div className="flex gap-2.5 overflow-x-auto pb-1.5 text-xs">
-                  {OFFERS.map((offer) => (
-                    <div key={offer.code} className="min-w-[155px] shrink-0 rounded-lg border border-neutral-200 bg-white p-2.5 text-left">
-                      <p className="text-xs font-extrabold text-neutral-900">{offer.discount}</p>
-                      <p className="mt-0.5 text-[10px] text-neutral-500">{offer.condition}</p>
-                      <div className="mt-2 flex items-center justify-between text-[9px]">
-                        <span className="bg-neutral-100 px-1.5 py-0.5 font-mono font-bold text-neutral-800">{offer.code}</span>
-                        <span className="flex items-center gap-0.5 font-bold text-emerald-600">
-                          <Zap className="h-2.5 w-2.5 fill-emerald-600" /> Auto Applied
-                        </span>
+              {offers.length > 0 && (
+                <div className="space-y-2 border-t border-neutral-200 pt-3.5">
+                  <span className="block text-[11px] font-bold uppercase tracking-wider text-neutral-500">Available Offers</span>
+                  <div className="flex gap-2.5 overflow-x-auto pb-1.5 text-xs">
+                    {offers.map((offer, idx) => (
+                      <div key={offer._id || offer.code || idx} className="min-w-[155px] shrink-0 rounded-lg border border-neutral-200 bg-white p-2.5 text-left">
+                        <p className="text-xs font-extrabold text-neutral-900">{offer.title || offer.discount}</p>
+                        <p className="mt-0.5 text-[10px] text-neutral-500">{offer.subtitle || offer.condition}</p>
+                        <div className="mt-2 flex items-center justify-between gap-2 text-[9px]">
+                          <span className="bg-neutral-100 px-1.5 py-0.5 font-mono font-bold text-neutral-800">{offer.code}</span>
+                          {offer.showBadge !== false && (
+                            <span className="flex items-center gap-0.5 font-bold text-emerald-600">
+                              <Zap className="h-2.5 w-2.5 fill-emerald-600" /> {offer.badgeText || 'Auto Applied'}
+                            </span>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    ))}
+                  </div>
                 </div>
-              </div>
+              )}
 
               <div className="space-y-2 border-t border-neutral-200 pt-3">
                 <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-neutral-800">

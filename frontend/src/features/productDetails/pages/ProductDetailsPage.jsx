@@ -76,6 +76,7 @@ export default function ProductDetailsPage() {
   const dispatch = useDispatch();
 
   const [policySettings, setPolicySettings] = useState(null);
+  const [availableOffers, setAvailableOffers] = useState([]);
   const [creatorPromo, setCreatorPromo] = useState(null);
 
   useEffect(() => {
@@ -98,6 +99,14 @@ export default function ProductDetailsPage() {
       .then((res) => {
         const data = res.data?.data || res.data;
         if (data) setPolicySettings(data);
+      })
+      .catch(() => {});
+
+    api
+      .get("/product-offers/public", { skipLoader: true, skipErrorToast: true })
+      .then((res) => {
+        const list = res.data?.data;
+        if (Array.isArray(list)) setAvailableOffers(list);
       })
       .catch(() => {});
   }, []);
@@ -1376,36 +1385,35 @@ export default function ProductDetailsPage() {
               </div>
             </div>
 
-            {/* AVAILABLE OFFERS Strip matching user screenshot */}
-            <div className="pt-3.5 border-t border-neutral-200 space-y-2">
-              <span className="block text-[11px] font-bold text-neutral-500 uppercase tracking-wider">
-                Available Offers
-              </span>
-              <div className="flex gap-2.5 overflow-x-auto pb-1.5 scrollbar-hide text-xs">
-                {[
-                  { discount: "₹150 OFF", condition: "Prepaid above ₹1849", code: "LEVEL1FLEX" },
-                  { discount: "₹300 OFF", condition: "Prepaid above ₹2699", code: "LEVEL2FLEX" },
-                  { discount: "₹550 OFF", condition: "Prepaid above ₹3599", code: "LEVEL3FLEX" },
-                  { discount: "₹850 OFF", condition: "Prepaid above ₹4999", code: "LEVEL4FLEX" },
-                ].map((offer, idx) => (
-                  <div
-                    key={idx}
-                    className="shrink-0 min-w-[155px] p-2.5 rounded-lg border border-neutral-200 bg-white shadow-2xs text-left"
-                  >
-                    <p className="font-extrabold text-neutral-900 text-xs">{offer.discount}</p>
-                    <p className="text-[10px] text-neutral-500 mt-0.5">{offer.condition}</p>
-                    <div className="mt-2 flex items-center justify-between text-[9px]">
-                      <span className="font-mono font-bold bg-neutral-100 text-neutral-800 px-1.5 py-0.5 rounded-xs">
-                        {offer.code}
-                      </span>
-                      <span className="text-emerald-600 font-bold flex items-center gap-0.5">
-                        <Zap className="h-2.5 w-2.5 fill-emerald-600" /> Auto Applied
-                      </span>
+            {/* AVAILABLE OFFERS Strip */}
+            {availableOffers.length > 0 && (
+              <div className="pt-3.5 border-t border-neutral-200 space-y-2">
+                <span className="block text-[11px] font-bold text-neutral-500 uppercase tracking-wider">
+                  Available Offers
+                </span>
+                <div className="flex gap-2.5 overflow-x-auto pb-1.5 scrollbar-hide text-xs">
+                  {availableOffers.map((offer, idx) => (
+                    <div
+                      key={offer._id || offer.code || idx}
+                      className="shrink-0 min-w-[155px] p-2.5 rounded-lg border border-neutral-200 bg-white shadow-2xs text-left"
+                    >
+                      <p className="font-extrabold text-neutral-900 text-xs">{offer.title || offer.discount}</p>
+                      <p className="text-[10px] text-neutral-500 mt-0.5">{offer.subtitle || offer.condition}</p>
+                      <div className="mt-2 flex items-center justify-between gap-2 text-[9px]">
+                        <span className="font-mono font-bold bg-neutral-100 text-neutral-800 px-1.5 py-0.5 rounded-xs">
+                          {offer.code}
+                        </span>
+                        {offer.showBadge !== false && (
+                          <span className="text-emerald-600 font-bold flex items-center gap-0.5">
+                            <Zap className="h-2.5 w-2.5 fill-emerald-600" /> {offer.badgeText || "Auto Applied"}
+                          </span>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
 
             {/* Delivery & Shiprocket Serviceability Checker */}
             <div className="pt-3 border-t border-neutral-200 space-y-2">

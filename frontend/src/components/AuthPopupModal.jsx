@@ -72,7 +72,7 @@ export default function AuthPopupModal({ isOpen, onClose, onSuccess }) {
           setAuthMode(enabled ? 'phone' : 'email');
         }
       })
-      .catch(() => {});
+      .catch(() => { });
     return () => {
       active = false;
     };
@@ -597,12 +597,12 @@ export default function AuthPopupModal({ isOpen, onClose, onSuccess }) {
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-[120] flex items-center justify-center bg-black/80 backdrop-blur-md p-3 sm:p-4 overflow-y-auto animate-in fade-in duration-200"
+      className="fixed inset-0 z-[120] flex items-center justify-center bg-black/80 backdrop-blur-md p-3 sm:p-5 overflow-y-auto animate-in fade-in duration-200"
     >
       {/* Modal Container */}
       <div
         onClick={(e) => e.stopPropagation()}
-        className="relative w-full max-w-[820px] max-h-[94vh] overflow-y-auto rounded-2xl sm:rounded-[26px] bg-black text-white p-4 sm:p-8 border border-neutral-800 shadow-2xl"
+        className="relative my-auto w-full max-w-[460px] md:max-w-[820px] max-h-[92dvh] overflow-y-auto rounded-2xl sm:rounded-[26px] bg-black text-white p-4 sm:p-6 md:p-8 border border-neutral-800 shadow-2xl"
       >
         {/* Close Button on Top Right */}
         <button
@@ -613,25 +613,22 @@ export default function AuthPopupModal({ isOpen, onClose, onSuccess }) {
           <X className="h-5 w-5" />
         </button>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 md:gap-8 items-center">
-          {/* LEFT COLUMN: AMAYAAR + KwikPass branding & Welcome message */}
-          <div className="flex flex-col justify-between py-0.5 md:py-4 pr-8 md:pr-0">
-            {/* Brand Header with Divider & KwikPass */}
-            <div className="flex items-center gap-2.5 sm:gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-8 items-center">
+          {/* LEFT COLUMN: AMAYAAR branding & Welcome message */}
+          <div className="flex flex-col justify-between py-0.5 md:py-4 pr-9 md:pr-0">
+            {/* Brand Header */}
+            <div className="flex items-center justify-between gap-3">
               <div>
-                <span className="font-sans text-lg sm:text-2xl md:text-3xl font-black uppercase tracking-tight text-white block leading-none">
+                <span className="font-sans text-xl sm:text-2xl md:text-3xl font-black uppercase tracking-tight text-white block leading-none">
                   AMAYAAR
                 </span>
-                <span className="text-[9px] sm:text-[10px] font-black tracking-[0.22em] uppercase text-neutral-400 block mt-0.5 sm:mt-1">
+                <span className="text-[9px] sm:text-[10px] font-black tracking-[0.22em] uppercase text-neutral-400 block mt-1">
                   STYLE KA LAFDA
                 </span>
               </div>
-              <div className="h-6 sm:h-8 w-[1.5px] bg-neutral-700 mx-1" />
-              <div className="flex items-center gap-1 text-white font-bold text-xs sm:text-sm tracking-wide">
-                <span className="text-white font-black text-xs sm:text-base">Kwik</span>
-                <span className="text-[#facc15] text-sm sm:text-base leading-none font-black">⚡</span>
-                <span className="text-white font-black text-xs sm:text-base">Pass</span>
-              </div>
+              <span className="md:hidden text-[10px] font-bold uppercase tracking-widest text-neutral-400">
+                Fast &amp; Secure Sign In
+              </span>
             </div>
 
             {/* Welcome Tagline (shown on desktop/tablet to keep mobile compact) */}
@@ -643,13 +640,15 @@ export default function AuthPopupModal({ isOpen, onClose, onSuccess }) {
                 Unlock instant access to exclusive fits!
               </h2>
               <p className="mt-3 text-xs text-neutral-400 leading-relaxed font-normal">
-                Sign in with Email OTP or Google to manage your orders, wishlist, and exclusive streetwear drops.
+                {isPhoneLoginEnabled
+                  ? 'Sign in with Mobile OTP, Email OTP, or Google to manage your orders, wishlist, and exclusive streetwear drops.'
+                  : 'Sign in with Email OTP or Google to manage your orders, wishlist, and exclusive streetwear drops.'}
               </p>
             </div>
           </div>
 
           {/* RIGHT COLUMN: White Card Container */}
-          <div className="rounded-2xl sm:rounded-[22px] bg-white p-4 sm:p-7 text-neutral-900 shadow-xl flex flex-col justify-center md:min-h-[360px]">
+          <div className="rounded-xl sm:rounded-[22px] bg-white p-4 sm:p-6 md:p-7 text-neutral-900 shadow-xl flex flex-col justify-center md:min-h-[360px]">
             {success ? (
               <div className="flex flex-col items-center justify-center py-6 text-center">
                 <div className="h-16 w-16 rounded-full bg-emerald-100 flex items-center justify-center text-emerald-600 mb-4 animate-bounce">
@@ -797,13 +796,12 @@ export default function AuthPopupModal({ isOpen, onClose, onSuccess }) {
                         setAuthMode('email');
                         setError('');
                       }}
-                      className={`flex-1 py-1.5 text-xs font-black rounded-lg transition cursor-pointer flex items-center justify-center gap-1.5 ${
-                        authMode === 'email'
+                      className={`flex-1 py-2 text-xs font-black rounded-lg transition cursor-pointer flex items-center justify-center gap-1.5 ${authMode === 'email'
                           ? 'bg-white text-black shadow-xs'
                           : 'text-neutral-500 hover:text-black'
-                      }`}
+                        }`}
                     >
-                      <Mail className="h-3.5 w-3.5" />
+                      <Mail className="h-3.5 w-3.5 shrink-0" />
                       Email
                     </button>
                     <button
@@ -812,19 +810,18 @@ export default function AuthPopupModal({ isOpen, onClose, onSuccess }) {
                         setAuthMode('phone');
                         setError('');
                       }}
-                      className={`flex-1 py-1.5 text-xs font-black rounded-lg transition cursor-pointer flex items-center justify-center gap-1.5 ${
-                        authMode === 'phone'
+                      className={`flex-1 py-2 text-xs font-black rounded-lg transition cursor-pointer flex items-center justify-center gap-1.5 ${authMode === 'phone'
                           ? 'bg-white text-black shadow-xs'
                           : 'text-neutral-500 hover:text-black'
-                      }`}
+                        }`}
                     >
-                      <Phone className="h-3.5 w-3.5" />
+                      <Phone className="h-3.5 w-3.5 shrink-0" />
                       Mobile
                     </button>
                   </div>
                 )}
 
-                <h3 className="text-base sm:text-xl font-black text-neutral-900 tracking-tight">
+                <h3 className="text-lg sm:text-xl font-black text-neutral-900 tracking-tight">
                   {authMode === 'email' ? 'Enter Email Address' : 'Enter Mobile Number'}
                 </h3>
                 <p className="text-[11px] sm:text-xs text-neutral-500 font-medium mt-0.5">
@@ -843,9 +840,9 @@ export default function AuthPopupModal({ isOpen, onClose, onSuccess }) {
                     type="button"
                     onClick={handleGoogleSignIn}
                     disabled={isGoogleSubmitting || isSubmitting}
-                    className="w-full flex items-center justify-center gap-2.5 rounded-xl border border-neutral-300 bg-white py-2 px-3 text-xs font-bold text-neutral-800 hover:bg-neutral-50 hover:border-neutral-400 active:scale-[0.99] transition cursor-pointer shadow-xs disabled:opacity-50 whitespace-nowrap"
+                    className="w-full flex items-center justify-center gap-2.5 rounded-xl border border-neutral-300 bg-white py-2.5 px-3 text-xs sm:text-sm font-bold text-neutral-800 hover:bg-neutral-50 hover:border-neutral-400 active:scale-[0.99] transition cursor-pointer shadow-xs disabled:opacity-50"
                   >
-                    <svg className="h-4 w-4" viewBox="0 0 24 24">
+                    <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24">
                       <path
                         fill="#4285F4"
                         d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"

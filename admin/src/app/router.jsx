@@ -18,6 +18,7 @@ import OrderDetailsPage from '../features/orders/pages/OrderDetailsPage';
 import ShiprocketDashboardPage from '../features/shiprocket/pages/ShiprocketDashboardPage';
 import CouponsListPage from '../features/coupons/pages/CouponsListPage';
 import CouponFormPage from '../features/coupons/pages/CouponFormPage';
+import OffersManagerPage from '../features/offers/pages/OffersManagerPage';
 import BannersListPage from '../features/banners/pages/BannersListPage';
 import BannerFormPage from '../features/banners/pages/BannerFormPage';
 import PaymentsListPage from '../features/payments/pages/PaymentsListPage';
@@ -62,6 +63,7 @@ export const router = createBrowserRouter([
       { path: '/coupons', element: <CouponsListPage /> },
       { path: '/coupons/new', element: <CouponFormPage /> },
       { path: '/coupons/:id/edit', element: <CouponFormPage /> },
+      { path: '/offers', element: <OffersManagerPage /> },
       { path: '/banners', element: <BannersListPage /> },
       { path: '/banners/new', element: <BannerFormPage /> },
       { path: '/banners/:id/edit', element: <BannerFormPage /> },

@@ -32,6 +32,7 @@ import {
   Settings,
   Bell,
   Star,
+  Zap,
 } from 'lucide-react';
 import AdminLogo from './AdminLogo';
 import { logout } from '../features/auth/authSlice';
@@ -74,6 +75,7 @@ const NAV_GROUPS = [
     items: [
       { to: '/creators', label: 'Creators & Affiliates', icon: Sparkles },
       { to: '/coupons', label: 'Coupons', icon: Percent },
+      { to: '/offers', label: 'Product Offers', icon: Zap, keywords: 'available offers product page discounts promo strip' },
       { to: '/banners', label: 'Banners', icon: Image },
       { to: '/card-sliders', label: 'Shop By Category', icon: LayoutGrid, keywords: 'card slider categories homepage rail shop by category' },
       { to: '/homepage-showcase', label: 'Showcase & Instagram', icon: Shirt, keywords: 'workout top picks peak performance nocta collection interactive editorial homepage showcase banner instagram banner redirect' },
