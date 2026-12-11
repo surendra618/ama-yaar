@@ -224,14 +224,15 @@ function calculateGst({
   let cgst = 0;
   let sgst = 0;
   let igst = 0;
-  let tax = Math.round(goodsTax + extraTax);
+  const roundedTax = Math.round(goodsTax + extraTax);
+  let tax = roundedTax;
   if (known && supplyType === 'inter') {
     igst = Math.round(goodsIgst + extraIgst);
     tax = igst;
   } else if (known) {
     cgst = Math.round(goodsCgst + extraCgst);
-    sgst = Math.round(goodsSgst + extraSgst);
-    tax = cgst + sgst;
+    sgst = roundedTax - cgst;
+    tax = roundedTax;
   }
 
   // Split the rounded total between goods and charges so the parts always add up to `tax`.
