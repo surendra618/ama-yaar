@@ -9,6 +9,12 @@ const productOfferSchema = new mongoose.Schema(
     showBadge: { type: Boolean, default: true },
     sortOrder: { type: Number, default: 0 },
     isActive: { type: Boolean, default: true },
+    discountType: { type: String, enum: ['fixed', 'percentage'], default: 'fixed' },
+    discountValue: { type: Number, min: 0 },
+    maxDiscount: { type: Number, min: 0 },
+    minOrderValue: { type: Number, min: 0 },
+    paymentMode: { type: String, enum: ['all', 'prepaid', 'cod'], default: 'all' },
+    autoApply: { type: Boolean, default: true },
   },
   { timestamps: true }
 );

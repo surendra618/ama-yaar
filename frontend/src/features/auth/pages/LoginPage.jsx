@@ -23,6 +23,8 @@ import CaptchaBox from '../../../components/CaptchaBox';
 import api from '../../../lib/axios';
 import { signInWithGoogle, isConfigured as isFirebaseConfigured, sendFirebasePhoneOtp } from '../../../lib/firebase';
 
+import { usePhoneLoginSetting } from '../../../lib/authSettings';
+
 export default function LoginPage() {
   const dispatch = useDispatch();
   const navigate = useNavigate();
@@ -31,11 +33,10 @@ export default function LoginPage() {
 
   const successMessage = location.state?.registeredSuccess;
 
-  const defaultPhoneLogin = import.meta.env.VITE_ENABLE_PHONE_LOGIN === 'true';
-  const [isPhoneLoginEnabled, setIsPhoneLoginEnabled] = useState(defaultPhoneLogin);
+  const { enabled: isPhoneLoginEnabled, ready: authConfigReady } = usePhoneLoginSetting(true);
 
-  // Login Mode: 'otp' | 'password'
-  const [loginMode, setLoginMode] = useState(defaultPhoneLogin ? 'otp' : 'password');
+  // Login Mode: 'otp' | 'email_otp' | 'password'
+  const [loginMode, setLoginMode] = useState(isPhoneLoginEnabled ? 'otp' : 'email_otp');
 
   // OTP Flow Step: 'phone' | 'otp'
   const [otpStep, setOtpStep] = useState('phone');
@@ -50,6 +51,7 @@ export default function LoginPage() {
   const [isAutoFilled, setIsAutoFilled] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
   const confirmationResultRef = useRef(null);
+  const prevAuthConfigRef = useRef({ ready: authConfigReady, enabled: isPhoneLoginEnabled });
 
   // Captcha states
   const [captchaInput, setCaptchaInput] = useState('');
@@ -75,26 +77,20 @@ export default function LoginPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
-    let active = true;
-    api
-      .get('/settings/delivery', { skipLoader: true, skipErrorToast: true })
-      .then((res) => {
-        if (!active) return;
-        const enabled = res.data?.data?.phoneLoginEnabled;
-        if (typeof enabled === 'boolean') {
-          setIsPhoneLoginEnabled(enabled);
-          setLoginMode((prev) => {
-            if (!enabled && prev === 'otp') return 'email_otp';
-            if (enabled && prev === 'password' && !defaultPhoneLogin) return 'otp';
-            return prev;
-          });
-        }
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, []);
+    const prev = prevAuthConfigRef.current;
+    const configJustLoaded = !prev.ready && authConfigReady;
+    const settingChanged = prev.enabled !== isPhoneLoginEnabled;
+    prevAuthConfigRef.current = { ready: authConfigReady, enabled: isPhoneLoginEnabled };
+
+    if (!authConfigReady) return;
+    if (configJustLoaded || settingChanged) {
+      setLoginMode((prevMode) => {
+        if (!isPhoneLoginEnabled && prevMode === 'otp') return 'email_otp';
+        if (isPhoneLoginEnabled && (configJustLoaded || settingChanged)) return 'otp';
+        return prevMode;
+      });
+    }
+  }, [authConfigReady, isPhoneLoginEnabled]);
 
   useEffect(() => {
     let timer;
@@ -727,6 +723,12 @@ export default function LoginPage() {
             </div>
           </div>
 
+      {!authConfigReady ? (
+        <div className="py-10 text-center text-xs font-bold text-neutral-500">
+          Loading sign-in options...
+        </div>
+      ) : (
+        <>
       {/* Login Mode Toggle Tabs */}
       <div className="mb-4 flex items-center p-1 bg-neutral-100 rounded-xl border border-neutral-200">
         {isPhoneLoginEnabled && (
@@ -1153,6 +1155,8 @@ export default function LoginPage() {
             )}
           </button>
         </form>
+      )}
+        </>
       )}
 
       {/* Bottom Switch Link */}

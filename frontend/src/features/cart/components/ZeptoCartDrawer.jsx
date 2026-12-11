@@ -32,7 +32,7 @@ import AuthPopupModal from '../../../components/AuthPopupModal';
 import { getMediaUrl, getFallbackForName } from '../../../utils/mediaUrl';
 import api from '../../../lib/axios';
 import { isCreatorPromoCode, setCreatorPromoActive } from '../../creators/creatorPromo';
-import { publicCoupons } from '../../coupons/publicCoupons';
+import { publicCoupons, applicableCoupons, getCouponChipState } from '../../coupons/publicCoupons';
 import { sellingPriceInclTax, chargesTaxAdded } from '../../../utils/gst';
 
 export default function ZeptoCartDrawer() {
@@ -109,6 +109,7 @@ export default function ZeptoCartDrawer() {
   const isFreeDelivery = summary.deliveryCharge === 0;
   const amountToFree = Math.max(0, freeThreshold - (summary.subtotal || 0));
   const progressPercent = Math.min(100, Math.round(((summary.subtotal || 0) / freeThreshold) * 100));
+  const availableCoupons = applicableCoupons(activeCoupons, summary);
 
   const handleUpdateQty = (item, delta) => {
     setStockNotice(null);
@@ -134,7 +135,10 @@ export default function ZeptoCartDrawer() {
   const handleApplyCoupon = (codeToApply) => {
     const code = (codeToApply || couponCodeInput).trim().toUpperCase();
     if (!code) return;
-    dispatch(applyCoupon(code));
+    dispatch(applyCoupon({
+      code,
+      ...(currentAddress?.phone ? { phone: currentAddress.phone } : {}),
+    }));
     setCouponCodeInput('');
   };
 
@@ -413,6 +417,58 @@ export default function ZeptoCartDrawer() {
                   </span>
                 </div>
 
+                {summary.autoOffer && (
+                  <div className="flex items-center justify-between rounded-xl bg-emerald-50 p-3 border border-emerald-200">
+                    <div className="flex items-center gap-2">
+                      <Check className="h-4 w-4 text-emerald-600 shrink-0" />
+                      <div>
+                        <span className="text-xs font-black uppercase text-emerald-900 tracking-wider">
+                          {summary.autoOffer.title} ({summary.autoOffer.code}) Auto Applied
+                        </span>
+                        <p className="text-[10px] text-emerald-700 font-medium">
+                          {summary.autoOffer.subtitle} &bull; Saved ₹{summary.autoOffer.discountAmount}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {summary.replacedCouponCode && (
+                  <div className="flex items-center justify-between gap-2 rounded-xl bg-sky-50 border border-sky-200 px-3 py-2 text-[11px] font-medium text-sky-900">
+                    <span>
+                      <strong>{summary.autoOffer?.title || 'Auto offer'}</strong> gives a bigger discount, so it replaced coupon <strong>{summary.replacedCouponCode}</strong>.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => dispatch(removeCoupon())}
+                      className="shrink-0 text-[10px] font-black uppercase text-sky-700 hover:underline"
+                    >
+                      Clear
+                    </button>
+                  </div>
+                )}
+
+                {!summary.autoOffer && Array.isArray(summary.eligibleCheckoutOffers) && summary.eligibleCheckoutOffers.length > 0 && (
+                  <div className="rounded-xl bg-emerald-50/70 p-3 border border-emerald-200/70 space-y-1">
+                    <p className="text-[10px] font-black uppercase tracking-wider text-emerald-800">
+                      Available at Checkout
+                    </p>
+                    {summary.eligibleCheckoutOffers.map((offer) => (
+                      <p key={offer._id || offer.code} className="text-[11px] font-semibold text-emerald-900">
+                        • <strong>{offer.title}</strong> ({offer.subtitle}) — applies on{' '}
+                        <strong>{offer.paymentMode === 'cod' ? 'COD' : 'Prepaid'}</strong>
+                      </p>
+                    ))}
+                  </div>
+                )}
+
+                {!summary.autoOffer && summary.nextOfferNudge && (
+                  <div className="rounded-xl bg-amber-50 border border-amber-200/80 px-3 py-2 text-[11px] font-semibold text-amber-900">
+                    Add <strong>₹{summary.nextOfferNudge.amountNeeded?.toLocaleString('en-IN')}</strong> more to get{' '}
+                    <strong>{summary.nextOfferNudge.title}</strong> ({summary.nextOfferNudge.subtitle})
+                  </div>
+                )}
+
                 {coupon ? (
                   <div className="flex items-center justify-between rounded-xl bg-emerald-50 p-3 border border-emerald-200">
                     <div className="flex items-center gap-2">
@@ -456,31 +512,48 @@ export default function ZeptoCartDrawer() {
                     </div>
 
                     {/* Quick 1-click active coupons from live database */}
-                    {activeCoupons.length > 0 && (
+                    {availableCoupons.length > 0 && (
                       <div className="space-y-1.5 pt-1.5">
                         <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-400 block">
-                          Available Coupons ({activeCoupons.length}):
+                          Available Coupons ({availableCoupons.length}):
                         </span>
                         <div className="flex flex-wrap gap-1.5">
-                          {activeCoupons.map((c) => (
-                            <button
-                              key={c._id || c.code}
-                              onClick={() => handleApplyCoupon(c.code)}
-                              className="rounded-md border border-neutral-200 bg-neutral-100 hover:bg-neutral-200/80 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-black hover:border-black transition active:scale-95 flex items-center gap-1 shadow-2xs"
-                              title={
-                                c.discountType === 'percentage'
-                                  ? `${c.discountValue}% OFF (Min: ₹${c.minOrderValue || 0})`
-                                  : c.discountType === 'fixed'
-                                  ? `₹${c.discountValue} OFF (Min: ₹${c.minOrderValue || 0})`
-                                  : 'Free Delivery'
-                              }
-                            >
-                              <span>+{c.code}</span>
-                              <span className="text-[9px] text-neutral-500 font-medium">
-                                ({c.discountType === 'percentage' ? `${c.discountValue}%` : c.discountType === 'fixed' ? `₹${c.discountValue}` : 'Free Ship'})
-                              </span>
-                            </button>
-                          ))}
+                          {availableCoupons.map((c) => {
+                            const chip = getCouponChipState(c, summary);
+                            return (
+                              <button
+                                key={c._id || c.code}
+                                type="button"
+                                disabled={chip.disabled || actionLoading}
+                                onClick={() => handleApplyCoupon(c.code)}
+                                className={`rounded-md border px-2.5 py-1 text-[10px] font-black uppercase tracking-wider flex items-center gap-1 shadow-2xs transition ${
+                                  chip.disabled
+                                    ? 'border-neutral-200 bg-neutral-100 text-neutral-400 cursor-not-allowed line-through'
+                                    : 'border-neutral-200 bg-neutral-100 hover:bg-neutral-200/80 text-black hover:border-black active:scale-95 cursor-pointer'
+                                }`}
+                                title={
+                                  chip.disabled
+                                    ? chip.reason
+                                    : c.discountType === 'percentage'
+                                    ? `${c.discountValue}% OFF (Min: ₹${c.minOrderValue || 0})`
+                                    : c.discountType === 'fixed'
+                                    ? `₹${c.discountValue} OFF (Min: ₹${c.minOrderValue || 0})`
+                                    : 'Free Delivery'
+                                }
+                              >
+                                <span>+{c.code}</span>
+                                <span className="text-[9px] text-neutral-500 font-medium">
+                                  ({chip.disabled
+                                    ? chip.badge
+                                    : c.discountType === 'percentage'
+                                    ? `${c.discountValue}%`
+                                    : c.discountType === 'fixed'
+                                    ? `₹${c.discountValue}`
+                                    : 'Free Ship'})
+                                </span>
+                              </button>
+                            );
+                          })}
                         </div>
                       </div>
                     )}
@@ -520,7 +593,14 @@ export default function ZeptoCartDrawer() {
 
                     {summary.couponDiscount > 0 && (
                       <div className="flex justify-between text-emerald-700 font-bold">
-                        <span>Discount on Selling Price{coupon?.code ? ` (${coupon.code})` : ''}</span>
+                        <span>
+                          Discount on Selling Price
+                          {summary.autoOffer?.code
+                            ? ` (${summary.autoOffer.code} · Auto Applied)`
+                            : coupon?.code
+                            ? ` (${coupon.code})`
+                            : ''}
+                        </span>
                         <span>-₹{summary.couponDiscount}</span>
                       </div>
                     )}

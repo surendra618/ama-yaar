@@ -34,7 +34,7 @@ const settingSchema = new mongoose.Schema(
     gstIgstAbove: { type: Number, default: 18, min: 0 },
     gstOnDelivery: { type: Boolean, default: true },
     gstOnPlatformFee: { type: Boolean, default: true },
-    // 'net' = slab judged on value per piece after discount and without GST (GST rules); 'listed' = listed price.
+    // 'net' = slab judged on value per piece before coupon discount and without GST; 'listed' = listed price.
     gstSlabBasis: { type: String, enum: ['net', 'listed'], default: 'net' },
     // Tax-inclusive mode: delivery and platform fee amounts include their GST (true) or GST is added on top.
     gstChargesInclusive: { type: Boolean, default: true },

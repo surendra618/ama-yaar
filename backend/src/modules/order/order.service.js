@@ -5,6 +5,7 @@ const Product = require('../product/product.model');
 const Address = require('../address/address.model');
 const Coupon = require('../coupon/coupon.model');
 const couponService = require('../coupon/coupon.service');
+const productOfferService = require('../productOffer/productOffer.service');
 const Payment = require('../payment/payment.model');
 const Notification = require('../notification/notification.model');
 const User = require('../user/user.model');
@@ -30,21 +31,12 @@ const {
   confirmOrderCommission,
   reverseOrderCommission,
 } = require('../creator/creator.service');
+const { Creator } = require('../creator/creator.model');
 
 // Check a cart coupon again at the moment the order is placed: it may have expired,
 // run out of uses or stopped qualifying since it was added to the cart.
 async function assertCouponUsable(coupon, { subtotal, userId, phone = null }) {
   return couponService.assertCouponEligible(coupon, { userId, phone, subtotal, checkMinOrder: true });
-}
-
-// Use up one of the coupon's uses, only while uses remain. Returns false if none are left.
-async function claimCouponUse(code) {
-  const coupon = await Coupon.findOne({ code }).select('usageLimit').lean();
-  if (!coupon) return false;
-  const filter = { _id: coupon._id };
-  if (coupon.usageLimit > 0) filter.usedCount = { $lt: coupon.usageLimit };
-  const result = await Coupon.updateOne(filter, { $inc: { usedCount: 1 } });
-  return result.modifiedCount > 0;
 }
 
 function isDeliverableEmail(email) {
@@ -161,7 +153,10 @@ async function createOrder(userId, payload = {}) {
   if (!ORDER_PROVIDERS.includes(paymentProvider)) {
     throw new ApiError(400, 'Choose Cash on Delivery or an online payment method.');
   }
+  const isOnlinePayment = paymentProvider !== 'cod';
   const finalUserId = userId;
+  // Close earlier unpaid online attempts up front so their stock and coupon holds are released before re-checking.
+  if (isOnlinePayment) await closeEarlierUnpaidOrders(finalUserId);
   let finalAddress = directAddress;
 
   if (shippingAddressId) {
@@ -246,20 +241,45 @@ async function createOrder(userId, payload = {}) {
   }
 
   const productDiscount = Math.max(0, mrpTotal - subtotal);
-  let couponDiscount = 0;
-  let couponCode = null;
+  let manualCouponDiscount = 0;
+  let manualCouponDoc = null;
 
   if (cart && cart.coupon) {
     const c = cart.coupon;
     await assertCouponUsable(c, { subtotal, userId: finalUserId, phone: finalAddress?.phone });
     if (c.discountType === 'percentage') {
-      couponDiscount = (subtotal * c.discountValue) / 100;
-      if (c.maxDiscount) couponDiscount = Math.min(couponDiscount, c.maxDiscount);
+      manualCouponDiscount = (subtotal * c.discountValue) / 100;
+      if (c.maxDiscount) manualCouponDiscount = Math.min(manualCouponDiscount, c.maxDiscount);
     } else if (c.discountType === 'fixed') {
-      couponDiscount = Math.min(subtotal, c.discountValue);
+      manualCouponDiscount = Math.min(subtotal, c.discountValue);
     }
-    couponCode = c.code;
+    manualCouponDoc = c;
     // The use is counted when the order is placed (COD) or when the payment is verified (online).
+  }
+
+  const effectivePaymentMode = paymentProvider === 'cod' ? 'cod' : 'prepaid';
+  const discountResolution = await productOfferService.resolveDiscountSelection({
+    subtotal,
+    manualCouponDiscount,
+    manualCoupon: manualCouponDoc,
+    paymentMode: effectivePaymentMode,
+  });
+
+  const roundedCoupon = discountResolution.effectiveDiscount;
+  const couponCode = discountResolution.useManualCoupon && manualCouponDoc ? manualCouponDoc.code : null;
+  const autoOfferCode = discountResolution.appliedAutoOffer?.code || null;
+  const autoOfferTitle = discountResolution.appliedAutoOffer?.title || null;
+
+  // Preserve creator attribution even when a larger auto-offer replaces a creator coupon.
+  let resolvedCreatorRef = payload.creatorRef || undefined;
+  if (manualCouponDoc) {
+    const couponCreator = await Creator.findOne({
+      couponCode: manualCouponDoc.code,
+      status: 'approved',
+    }).select('creatorCode').lean();
+    if (couponCreator?.creatorCode) {
+      resolvedCreatorRef = couponCreator.creatorCode;
+    }
   }
 
   // Delivery charge configuration from admin settings
@@ -270,11 +290,10 @@ async function createOrder(userId, payload = {}) {
     deliverySettings = { deliveryCharge: 49, freeDeliveryThreshold: 500, isFreeDeliveryEnabled: true, isDeliveryFeeActive: true };
   }
 
-  const roundedCoupon = Math.round(couponDiscount);
   const threshold = deliverySettings?.freeDeliveryThreshold ?? 500;
-  // Free delivery is judged on what the customer pays for the goods, after the coupon.
+  // Free delivery is judged on what the customer pays for the goods, after the coupon/auto-offer.
   const isFreeThreshold = deliverySettings?.isFreeDeliveryEnabled !== false && (subtotal - roundedCoupon) >= threshold;
-  const isCouponFree = cart?.coupon?.discountType === 'freeDelivery';
+  const isCouponFree = discountResolution.useManualCoupon && manualCouponDoc?.discountType === 'freeDelivery';
   const feeActive = deliverySettings?.isDeliveryFeeActive !== false;
   const baseCharge = feeActive ? (deliverySettings?.deliveryCharge ?? 49) : 0;
 
@@ -304,11 +323,8 @@ async function createOrder(userId, payload = {}) {
     item.netPaid = line.netPaid ?? 0;
   });
 
-  const isOnlinePayment = paymentProvider !== 'cod';
   const paymentStatus = 'pending';
   const initialOrderStatus = isOnlinePayment ? 'pending' : 'placed';
-
-  if (isOnlinePayment) await closeEarlierUnpaidOrders(finalUserId);
 
   // Hold the stock now, for COD and online alike; an unpaid online order gives it back when it is closed.
   const stockLines = orderItems.map((item) => ({
@@ -319,12 +335,12 @@ async function createOrder(userId, payload = {}) {
   }));
   await takeStock(stockLines);
 
-  // COD orders use up a coupon use now; it fails cleanly if the last use was just taken.
+  // Hold one coupon use now (for COD and online alike) so two buyers cannot exceed usageLimit at the same time.
   let couponCounted = false;
   let order;
   try {
-    if (couponCode && !isOnlinePayment) {
-      couponCounted = await claimCouponUse(couponCode);
+    if (couponCode) {
+      couponCounted = await couponService.claimCouponUse(couponCode);
       if (!couponCounted) {
         throw new ApiError(400, `Coupon ${couponCode} has reached its usage limit. Remove it to continue.`);
       }
@@ -351,6 +367,8 @@ async function createOrder(userId, payload = {}) {
       productDiscount,
       couponDiscount: roundedCoupon,
       couponCode,
+      autoOfferCode,
+      autoOfferTitle,
       deliveryCharge,
       tax: gst.tax,
       cgst: gst.cgst,
@@ -372,7 +390,7 @@ async function createOrder(userId, payload = {}) {
       total,
       couponCounted,
       stockDeducted: true,
-      creatorRef: payload.creatorRef || undefined,
+      creatorRef: resolvedCreatorRef,
     });
   } catch (err) {
     await returnStock(stockLines);
@@ -383,10 +401,10 @@ async function createOrder(userId, payload = {}) {
   }
 
   // Creator commission: COD orders now; online orders once the payment is verified.
-  if (!isOnlinePayment && (payload.creatorRef || couponCode)) {
+  if (!isOnlinePayment && (resolvedCreatorRef || couponCode)) {
     attributeOrderCommission({
       order,
-      creatorCode: payload.creatorRef,
+      creatorCode: resolvedCreatorRef,
       couponCode,
     }).catch((err) => console.warn('Creator attribution notice:', err.message));
   }

@@ -803,7 +803,7 @@ export default function DeliverySettingsPage() {
                       disabled={!formData.gstEnabled}
                       className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:border-indigo-600 focus:outline-hidden disabled:bg-slate-100"
                     >
-                      <option value="net">Value per piece after discount, without GST (GST rule)</option>
+                      <option value="net">Value per piece before coupon discount, without GST (GST rule)</option>
                       <option value="listed">Listed price per piece</option>
                     </select>
                   </div>

@@ -56,7 +56,14 @@ export default function CouponFormPage() {
 
   const handleChange = (e) => {
     const { name, type, value, checked } = e.target;
-    setForm((f) => ({ ...f, [name]: type === 'checkbox' ? checked : value }));
+    setForm((f) => {
+      const next = { ...f, [name]: type === 'checkbox' ? checked : value };
+      if (name === 'newUsersOnly' && checked) {
+        if (!next.perUserLimit || Number(next.perUserLimit) < 1) next.perUserLimit = '1';
+        next.restrictByPhone = true;
+      }
+      return next;
+    });
   };
 
   const handleSubmit = async (e) => {

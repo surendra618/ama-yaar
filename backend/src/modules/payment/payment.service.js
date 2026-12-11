@@ -3,7 +3,7 @@ const crypto = require('crypto');
 const Payment = require('./payment.model');
 const Order = require('../order/order.model');
 const Cart = require('../cart/cart.model');
-const Coupon = require('../coupon/coupon.model');
+const { claimCouponUse } = require('../coupon/coupon.service');
 const Notification = require('../notification/notification.model');
 const { notifyAdmins } = require('../notification/adminNotifier');
 const { newOrderTemplate } = require('../../utils/emailTemplates');
@@ -212,10 +212,14 @@ async function markOrderPaid(orderId, { paymentId, method, source = 'verify' } =
   }
   order.stockDeducted = true;
 
-  // Count the coupon use once the payment succeeds (once per order).
+  // Count the coupon use once the payment succeeds (guarded so usageLimit is never exceeded).
   if (order.couponCode && !order.couponCounted) {
-    await Coupon.updateOne({ code: order.couponCode }, { $inc: { usedCount: 1 } }).catch(() => {});
-    order.couponCounted = true;
+    const claimed = await claimCouponUse(order.couponCode).catch(() => false);
+    if (claimed) {
+      order.couponCounted = true;
+    } else {
+      console.warn(`[payment] Coupon ${order.couponCode} limit already reached on order ${order.orderNumber}`);
+    }
   }
 
   await order.save();

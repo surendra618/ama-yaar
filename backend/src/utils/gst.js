@@ -37,7 +37,7 @@ function withGstDefaults(settings = {}) {
     gstPriceMode: settings.gstPriceMode === 'inclusive' ? 'inclusive' : 'exclusive',
     gstStoreState: settings.gstStoreState || '',
     gstSlabThreshold: Math.max(0, Number(settings.gstSlabThreshold ?? 2500) || 0),
-    // 'net': the slab is judged on the value per piece after discount and without GST (GST rules).
+    // 'net': the slab is judged on the value per piece before coupon discount and without GST.
     // 'listed': on the listed price per piece.
     gstSlabBasis: settings.gstSlabBasis === 'listed' ? 'listed' : 'net',
     gstRateUpto: upto,
@@ -141,30 +141,37 @@ function calculateGst({
   let rateKey = null;
   let uniform = true;
 
-  // Each line's share of the coupon, its value per piece, its slab and its tax.
+  // Calculate each line's tax on its full price, then allocate the coupon across the paid amounts.
   const breakdown = priced.map((item) => {
     const share = goodsGross > 0 ? item.gross / goodsGross : 0;
-    const net = Math.max(0, item.gross - coupon * share);
+    const discountedNet = Math.max(0, item.gross - coupon * share);
     const unitValue = config.gstSlabBasis === 'listed'
       ? item.unit
-      : (item.quantity > 0 ? net / item.quantity : 0);
+      : (item.quantity > 0 ? item.gross / item.quantity : 0);
     const parts = partsForLine(unitValue, item.line, config, inclusive);
     const combined = supplyType === 'inter' ? parts.igst : parts.cgst + parts.sgst;
-    const tax = taxOn(net, combined, inclusive);
-    return { net, parts, combined, tax, taxable: inclusive ? net - tax : net };
+    const tax = taxOn(item.gross, combined, inclusive);
+    return {
+      gross: item.gross,
+      discountedNet,
+      parts,
+      combined,
+      tax,
+      taxable: inclusive ? item.gross - tax : item.gross,
+    };
   });
 
   breakdown.forEach((line) => {
-    if (line.combined > 0 && line.net > 0) taxableNet += line.net;
+    if (line.combined > 0 && line.gross > 0) taxableNet += line.gross;
   });
 
   breakdown.forEach((line) => {
-    if (line.combined <= 0 || line.net <= 0 || taxableNet <= 0) return;
+    if (line.combined <= 0 || line.gross <= 0 || taxableNet <= 0) return;
     goodsTax += line.tax;
     const key = `${line.parts.cgst}|${line.parts.sgst}|${line.parts.igst}`;
     if (rateKey == null) rateKey = key;
     else if (rateKey !== key) uniform = false;
-    const share = line.net / taxableNet;
+    const share = line.gross / taxableNet;
     weightCgst += share * line.parts.cgst;
     weightSgst += share * line.parts.sgst;
     weightIgst += share * line.parts.igst;
@@ -233,8 +240,8 @@ function calculateGst({
   // What is added on top of the listed amounts: nothing for tax-inclusive amounts.
   const taxAdded = (inclusive ? 0 : goodsTaxRounded) + (chargesInclusive ? 0 : chargesTax);
 
-  const goodsNet = breakdown.reduce((sum, line) => sum + line.net, 0);
-  const goodsValueExGst = Math.max(0, goodsNet - (inclusive ? goodsTaxRounded : 0));
+  const goodsGrossTotal = breakdown.reduce((sum, line) => sum + line.gross, 0);
+  const goodsValueExGst = Math.max(0, goodsGrossTotal - (inclusive ? goodsTaxRounded : 0));
 
   const sample = uniform && rateKey
     ? {
@@ -268,7 +275,9 @@ function calculateGst({
       rate: round2(line.combined),
       taxableValue: round2(line.taxable),
       taxAmount: round2(line.combined > 0 ? line.tax : 0),
-      netPaid: round2(inclusive ? line.net : line.net + (line.combined > 0 ? line.tax : 0)),
+      netPaid: round2(inclusive
+        ? line.discountedNet
+        : line.discountedNet + (line.combined > 0 ? line.tax : 0)),
     })),
     label,
     inclusive,

@@ -17,17 +17,17 @@ import {
 import { setCredentials } from '../features/auth/authSlice';
 import CaptchaBox from './CaptchaBox';
 import api from '../lib/axios';
+import { usePhoneLoginSetting } from '../lib/authSettings';
 import { signInWithGoogle, isConfigured as isFirebaseConfigured, sendFirebasePhoneOtp } from '../lib/firebase';
 
 export default function AuthPopupModal({ isOpen, onClose, onSuccess }) {
   const dispatch = useDispatch();
 
-  // Admin-configurable toggle for Phone Login (falls back to env default until settings load)
-  const defaultPhoneLogin = import.meta.env.VITE_ENABLE_PHONE_LOGIN === 'true';
-  const [isPhoneLoginEnabled, setIsPhoneLoginEnabled] = useState(defaultPhoneLogin);
+  // Admin-configurable toggle for Phone Login (preloaded at app boot)
+  const { enabled: isPhoneLoginEnabled, ready: authConfigReady } = usePhoneLoginSetting(isOpen);
 
   // Mode: 'email' | 'phone'
-  const [authMode, setAuthMode] = useState(defaultPhoneLogin ? 'phone' : 'email');
+  const [authMode, setAuthMode] = useState(isPhoneLoginEnabled ? 'phone' : 'email');
 
   // Step state: 'input' (email or phone + captcha) | 'otp' (verify OTP + name + pwd)
   const [step, setStep] = useState('input');
@@ -59,24 +59,19 @@ export default function AuthPopupModal({ isOpen, onClose, onSuccess }) {
   const [pendingAuthUser, setPendingAuthUser] = useState(null);
   const [resendCooldown, setResendCooldown] = useState(0);
   const confirmationResultRef = useRef(null);
+  const prevConfigRef = useRef({ ready: authConfigReady, enabled: isPhoneLoginEnabled });
 
   useEffect(() => {
-    let active = true;
-    api
-      .get('/settings/delivery', { skipLoader: true, skipErrorToast: true })
-      .then((res) => {
-        if (!active) return;
-        const enabled = res.data?.data?.phoneLoginEnabled;
-        if (typeof enabled === 'boolean') {
-          setIsPhoneLoginEnabled(enabled);
-          setAuthMode(enabled ? 'phone' : 'email');
-        }
-      })
-      .catch(() => { });
-    return () => {
-      active = false;
-    };
-  }, [isOpen]);
+    const prev = prevConfigRef.current;
+    const configJustLoaded = !prev.ready && authConfigReady;
+    const settingChanged = prev.enabled !== isPhoneLoginEnabled;
+    prevConfigRef.current = { ready: authConfigReady, enabled: isPhoneLoginEnabled };
+
+    if (!isOpen || !authConfigReady) return;
+    if ((configJustLoaded || settingChanged) && step === 'input') {
+      setAuthMode(isPhoneLoginEnabled ? 'phone' : 'email');
+    }
+  }, [isOpen, authConfigReady, isPhoneLoginEnabled, step]);
 
   useEffect(() => {
     if (isOpen) {
@@ -649,7 +644,12 @@ export default function AuthPopupModal({ isOpen, onClose, onSuccess }) {
 
           {/* RIGHT COLUMN: White Card Container */}
           <div className="rounded-xl sm:rounded-[22px] bg-white p-4 sm:p-6 md:p-7 text-neutral-900 shadow-xl flex flex-col justify-center md:min-h-[360px]">
-            {success ? (
+            {!authConfigReady && !success && step === 'input' ? (
+              <div className="flex flex-col items-center justify-center py-12 text-center">
+                <RefreshCw className="h-6 w-6 animate-spin text-neutral-400 mb-2.5" />
+                <p className="text-xs font-bold text-neutral-500">Loading sign-in options...</p>
+              </div>
+            ) : success ? (
               <div className="flex flex-col items-center justify-center py-6 text-center">
                 <div className="h-16 w-16 rounded-full bg-emerald-100 flex items-center justify-center text-emerald-600 mb-4 animate-bounce">
                   <CheckCircle2 className="h-9 w-9 stroke-[2.5]" />

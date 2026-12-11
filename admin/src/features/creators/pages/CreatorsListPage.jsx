@@ -41,6 +41,7 @@ export default function CreatorsListPage() {
   const [settingsSaving, setSettingsSaving] = useState(false);
   const [settingsSaved, setSettingsSaved] = useState(false);
   const [couponReissuing, setCouponReissuing] = useState(false);
+  const [couponToggling, setCouponToggling] = useState(false);
   const [pendingCouponRequests, setPendingCouponRequests] = useState(0);
   const [pendingPayoutRequests, setPendingPayoutRequests] = useState(0);
   const [latestPayoutRequest, setLatestPayoutRequest] = useState(null);
@@ -347,7 +348,9 @@ export default function CreatorsListPage() {
       });
       toast.success(
         mode === 'increase'
-          ? `Approved ${uses} uses for ${creatorRow.couponCode}`
+          ? creatorRow.couponRequestedExtraUses
+            ? `Approved +${creatorRow.couponRequestedExtraUses} extra uses (${uses} total) for ${creatorRow.couponCode}`
+            : `Approved ${uses} uses for ${creatorRow.couponCode}`
           : `Issued new coupon for ${creatorRow.name}`
       );
       if (tab === 'coupon_requests') fetchCouponRequests();
@@ -389,6 +392,88 @@ export default function CreatorsListPage() {
       else fetchCreators();
     } catch (err) {
       setActionError(err.response?.data?.message || 'Failed to update creator coupon.');
+    } finally {
+      setCouponReissuing(false);
+    }
+  };
+
+  const handleToggleCreatorCoupon = async (creatorRow) => {
+    const target = creatorRow || selectedCreator;
+    if (!target?._id) return;
+    const currentlyActive = target.couponStatus?.state === 'active';
+    const nextActive = !currentlyActive;
+    try {
+      setCouponToggling(true);
+      setActionError('');
+      const res = await api.patch(`/creators/admin/${target._id}/coupon-status`, {
+        isActive: nextActive,
+      });
+      const saved = res.data?.data || {};
+      const nextStatus = saved.couponStatus || {
+        ...target.couponStatus,
+        state: nextActive ? 'active' : 'inactive',
+        label: nextActive ? 'active' : 'inactive',
+        isActive: nextActive,
+      };
+      if (selectedCreator?._id === target._id) {
+        setSelectedCreator((prev) => ({
+          ...prev,
+          couponCode: saved.couponCode || prev.couponCode,
+          couponStatus: nextStatus,
+        }));
+      }
+      setCreators((prev) =>
+        prev.map((row) =>
+          row._id === target._id
+            ? { ...row, couponCode: saved.couponCode || row.couponCode, couponStatus: nextStatus }
+            : row
+        )
+      );
+      setCouponRequests((prev) =>
+        prev.map((row) =>
+          row._id === target._id
+            ? { ...row, couponCode: saved.couponCode || row.couponCode, couponStatus: nextStatus }
+            : row
+        )
+      );
+      toast.success(
+        nextActive
+          ? `Coupon ${saved.couponCode || target.couponCode || ''} activated`
+          : `Coupon ${saved.couponCode || target.couponCode || ''} deactivated`
+      );
+    } catch (err) {
+      const msg = err.response?.data?.message || 'Failed to update coupon status.';
+      if (selectedCreator?._id === target._id) setActionError(msg);
+      toast.error(msg);
+    } finally {
+      setCouponToggling(false);
+    }
+  };
+
+  const handleRejectCouponRequest = async (creatorRow) => {
+    const target = creatorRow || selectedCreator;
+    if (!target?._id) return;
+    try {
+      setCouponReissuing(true);
+      setActionError('');
+      const res = await api.post(`/creators/admin/${target._id}/reject-coupon`, {});
+      const saved = res.data?.data || {};
+      if (selectedCreator?._id === target._id) {
+        setSelectedCreator((prev) => ({
+          ...prev,
+          couponRequestStatus: 'none',
+          couponRequestReason: '',
+          couponRequestedUses: null,
+          couponStatus: saved.couponStatus || { ...prev.couponStatus, requestStatus: 'none', requestedUses: null },
+        }));
+      }
+      toast.success(`Coupon request declined for ${target.name} (creator account unchanged)`);
+      if (tab === 'coupon_requests') fetchCouponRequests();
+      else fetchCreators();
+    } catch (err) {
+      const msg = err.response?.data?.message || 'Failed to decline coupon request.';
+      if (selectedCreator?._id === target._id) setActionError(msg);
+      toast.error(msg);
     } finally {
       setCouponReissuing(false);
     }
@@ -594,6 +679,11 @@ export default function CreatorsListPage() {
                           <span className="block font-mono text-[10px] text-amber-600 font-bold mt-0.5">
                             {c.couponCode}
                             {c.couponStatus?.usageLimit > 0 ? ` · ${c.couponStatus.usedCount || 0}/${c.couponStatus.usageLimit}` : ''}
+                            {c.couponStatus?.state && c.couponStatus.state !== 'active' && (
+                              <span className="ml-1 inline-block rounded bg-slate-200 px-1 py-0.2 text-[9px] uppercase text-slate-600">
+                                {c.couponStatus.label || c.couponStatus.state}
+                              </span>
+                            )}
                           </span>
                         )}
                       </td>
@@ -721,7 +811,9 @@ export default function CreatorsListPage() {
                         </td>
                         <td className="py-3 px-3">
                           <span className="inline-flex items-center rounded-md bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-[10.5px] font-black text-indigo-700">
-                            {targetUses} total uses requested
+                            {c.couponRequestedExtraUses
+                              ? `+${c.couponRequestedExtraUses} extra (${targetUses} total)`
+                              : `${targetUses} total uses requested`}
                           </span>
                           {c.couponRequestReason && (
                             <p className="mt-1 text-[11px] text-slate-600 max-w-xs">{c.couponRequestReason}</p>
@@ -735,7 +827,17 @@ export default function CreatorsListPage() {
                               onClick={() => handleQuickApproveCoupon(c)}
                               className="rounded-lg bg-slate-900 hover:bg-black text-white px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider transition disabled:opacity-50"
                             >
-                              {isActive ? `Approve (${targetUses})` : 'Issue New'}
+                              {isActive
+                                ? `Approve (${c.couponRequestedExtraUses ? `+${c.couponRequestedExtraUses}` : targetUses})`
+                                : 'Issue New'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={couponReissuing}
+                              onClick={() => handleRejectCouponRequest(c)}
+                              className="rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider transition disabled:opacity-50"
+                            >
+                              Reject Request
                             </button>
                             <button
                               type="button"
@@ -884,12 +986,54 @@ export default function CreatorsListPage() {
               </div>
               <div>
                 <span className="text-[10px] font-bold uppercase text-slate-400 block">Discount Coupon</span>
-                <span className="font-mono font-bold text-amber-600">{selectedCreator.couponCode || 'Not set'}</span>
+                <div className="flex flex-wrap items-center gap-2 mt-0.5">
+                  <span className="font-mono font-bold text-amber-600">{selectedCreator.couponCode || 'Not set'}</span>
+                  {selectedCreator.couponCode && (() => {
+                    const isCouponActive = selectedCreator.couponStatus?.state === 'active';
+                    const canActivate = selectedCreator.status === 'approved';
+                    const disabled = couponToggling || (!isCouponActive && !canActivate);
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => handleToggleCreatorCoupon(selectedCreator)}
+                        disabled={disabled}
+                        title={
+                          !isCouponActive && !canActivate
+                            ? 'Approve creator before activating coupon'
+                            : isCouponActive
+                            ? 'Click to deactivate this coupon only'
+                            : 'Click to activate this coupon'
+                        }
+                        className="inline-flex items-center gap-1.5 disabled:opacity-50"
+                      >
+                        <span
+                          className={`relative inline-flex h-5 w-9 shrink-0 rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out ${
+                            isCouponActive ? 'bg-emerald-600' : 'bg-slate-300'
+                          }`}
+                        >
+                          <span
+                            className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow transition duration-200 ease-in-out ${
+                              isCouponActive ? 'translate-x-4' : 'translate-x-0'
+                            }`}
+                          />
+                        </span>
+                        <span
+                          className={`rounded px-1.5 py-0.5 text-[10px] font-extrabold uppercase border ${
+                            isCouponActive
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : 'bg-slate-100 text-slate-500 border-slate-200'
+                          }`}
+                        >
+                          {couponToggling ? 'Saving...' : isCouponActive ? 'Active' : selectedCreator.couponStatus?.label || 'Inactive'}
+                        </span>
+                      </button>
+                    );
+                  })()}
+                </div>
                 <span className="block text-[10px] font-bold uppercase text-slate-400 mt-1">
-                  {selectedCreator.couponStatus?.label || 'unknown'}
                   {selectedCreator.couponStatus?.usageLimit > 0
-                    ? ` · ${selectedCreator.couponStatus.usedCount || 0}/${selectedCreator.couponStatus.usageLimit} uses`
-                    : ''}
+                    ? `${selectedCreator.couponStatus.usedCount || 0}/${selectedCreator.couponStatus.usageLimit} uses`
+                    : 'No usage limit set'}
                 </span>
               </div>
             </div>
@@ -898,7 +1042,13 @@ export default function CreatorsListPage() {
               <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 space-y-2">
                 <p className="text-xs font-bold text-amber-900">
                   {selectedCreator.couponStatus?.state === 'active'
-                    ? `Coupon uses increase requested${selectedCreator.couponRequestedUses ? ` (${selectedCreator.couponRequestedUses} total uses)` : ''}`
+                    ? `Coupon uses increase requested${
+                        selectedCreator.couponRequestedExtraUses
+                          ? ` (+${selectedCreator.couponRequestedExtraUses} extra → ${selectedCreator.couponRequestedUses} total)`
+                          : selectedCreator.couponRequestedUses
+                          ? ` (${selectedCreator.couponRequestedUses} total uses)`
+                          : ''
+                      }`
                     : `Coupon is ${selectedCreator.couponStatus?.label || selectedCreator.couponRequestReason || 'unavailable'}`}
                   {selectedCreator.couponRequestStatus === 'pending' ? ' · Request pending' : ''}
                 </p>
@@ -909,21 +1059,23 @@ export default function CreatorsListPage() {
                       : `${selectedCreator.name} asked for a new coupon${selectedCreator.couponRequestedUses ? ` (${selectedCreator.couponRequestedUses} uses)` : ''}${selectedCreator.couponRequestedAt ? ` on ${new Date(selectedCreator.couponRequestedAt).toLocaleString()}` : ''}. Approving creates a new code with the coupon uses below.`
                     : 'This code cannot be used at checkout. Issuing a coupon creates a new code with the coupon uses below.'}
                 </p>
-                {selectedCreator.status === 'approved' && (
+                {(selectedCreator.status === 'approved' || selectedCreator.couponRequestStatus === 'pending') && (
                   <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={couponReissuing}
-                      onClick={() => handleReissueCoupon(selectedCreator.couponStatus?.state === 'active' ? 'increase' : 'reissue')}
-                      className="rounded-lg bg-slate-900 hover:bg-black text-white px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider disabled:opacity-50"
-                    >
-                      {couponReissuing
-                        ? 'Updating...'
-                        : selectedCreator.couponStatus?.state === 'active'
-                        ? `Approve & set ${selectedCreator.couponUsageLimit || 10} uses`
-                        : 'Approve new coupon'}
-                    </button>
-                    {selectedCreator.couponStatus?.state === 'active' && (
+                    {selectedCreator.status === 'approved' && (
+                      <button
+                        type="button"
+                        disabled={couponReissuing}
+                        onClick={() => handleReissueCoupon(selectedCreator.couponStatus?.state === 'active' ? 'increase' : 'reissue')}
+                        className="rounded-lg bg-slate-900 hover:bg-black text-white px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider disabled:opacity-50"
+                      >
+                        {couponReissuing
+                          ? 'Updating...'
+                          : selectedCreator.couponStatus?.state === 'active'
+                          ? `Approve & set ${selectedCreator.couponUsageLimit || 10} uses`
+                          : 'Approve new coupon'}
+                      </button>
+                    )}
+                    {selectedCreator.status === 'approved' && selectedCreator.couponStatus?.state === 'active' && (
                       <button
                         type="button"
                         disabled={couponReissuing}
@@ -931,6 +1083,16 @@ export default function CreatorsListPage() {
                         className="rounded-lg border border-amber-300 bg-white hover:bg-amber-100 text-amber-900 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider disabled:opacity-50"
                       >
                         Issue new code instead
+                      </button>
+                    )}
+                    {selectedCreator.couponRequestStatus === 'pending' && (
+                      <button
+                        type="button"
+                        disabled={couponReissuing}
+                        onClick={() => handleRejectCouponRequest(selectedCreator)}
+                        className="rounded-lg border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-700 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider disabled:opacity-50"
+                      >
+                        Reject Coupon Request
                       </button>
                     )}
                   </div>
@@ -1136,14 +1298,14 @@ export default function CreatorsListPage() {
                   Approve Creator &amp; Activate Coupon
                 </button>
               )}
-              {selectedCreator.status !== 'rejected' && (
+              {selectedCreator.status !== 'approved' && selectedCreator.status !== 'rejected' && (
                 <button
                   type="button"
                   disabled={statusUpdating}
                   onClick={() => handleUpdateStatus(selectedCreator._id, 'rejected', 'Did not meet content criteria')}
                   className="rounded-xl bg-rose-50 text-rose-700 hover:bg-rose-100 px-4 py-2 text-xs font-bold uppercase tracking-wider transition"
                 >
-                  Reject
+                  Reject Application
                 </button>
               )}
               {selectedCreator.status === 'approved' && (
@@ -1153,7 +1315,7 @@ export default function CreatorsListPage() {
                   onClick={() => handleUpdateStatus(selectedCreator._id, 'suspended')}
                   className="rounded-xl bg-slate-100 text-slate-700 hover:bg-slate-200 px-4 py-2 text-xs font-bold uppercase tracking-wider transition"
                 >
-                  Suspend
+                  Suspend Creator
                 </button>
               )}
             </div>

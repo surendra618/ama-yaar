@@ -166,7 +166,11 @@ export default function CreatorDashboardPage() {
       setCouponRequestSuccess('');
       const payload = {};
       if (String(requestedUsesInput).trim() !== '') {
-        payload.requestedUses = Number(requestedUsesInput);
+        if (!couponNeedsRequest) {
+          payload.extraUses = Number(requestedUsesInput);
+        } else {
+          payload.requestedUses = Number(requestedUsesInput);
+        }
       }
       if (requestedUsesReason.trim()) {
         payload.reason = requestedUsesReason.trim();
@@ -188,8 +192,7 @@ export default function CreatorDashboardPage() {
   };
 
   const openUsesRequestForm = () => {
-    const currentLimit = couponStatus.usageLimit || creator?.couponUsageLimit || 10;
-    setRequestedUsesInput(String(currentLimit + 10));
+    setRequestedUsesInput('5');
     setRequestedUsesReason('');
     setCouponRequestError('');
     setCouponRequestSuccess('');
@@ -513,27 +516,32 @@ export default function CreatorDashboardPage() {
                           <Clock className="h-3.5 w-3.5 text-amber-400 shrink-0" />
                           <span>
                             Increase request pending
-                            {couponStatus.requestedUses ? ` (${couponStatus.requestedUses} total uses requested)` : ''} — awaiting admin approval.
+                            {couponStatus.requestedExtraUses
+                              ? ` (+${couponStatus.requestedExtraUses} extra uses → ${couponStatus.requestedUses} total)`
+                              : couponStatus.requestedUses
+                              ? ` (${couponStatus.requestedUses} total uses requested)`
+                              : ''} — awaiting admin approval.
                           </span>
                         </div>
                       )}
 
                       {!couponRequestPending && showUsesRequestForm && (
                         <form onSubmit={handleRequestCoupon} className="mt-2.5 rounded-xl border border-neutral-700 bg-black/80 p-3 space-y-2.5">
-                          <div className="flex items-center justify-between">
-                            <span className="text-[11px] font-bold text-white">Request Admin to Increase Uses</span>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-bold text-white">Request Extra Coupon Uses</span>
                             <span className="text-[10px] text-neutral-400">
-                              Current limit: {couponStatus.usageLimit || creator?.couponUsageLimit || 10}
+                              Current: {couponStatus.usageLimit || creator?.couponUsageLimit || 10} uses
                             </span>
                           </div>
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                             <input
                               type="number"
                               required
-                              min={(couponStatus.usageLimit || 0) + 1}
+                              min="1"
+                              max="100000"
                               value={requestedUsesInput}
                               onChange={(e) => setRequestedUsesInput(e.target.value)}
-                              placeholder="New total uses (e.g. 25)"
+                              placeholder="Extra uses to add (e.g. 5)"
                               className="w-full rounded-lg border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-xs text-white placeholder:text-neutral-500 focus:border-amber-400 focus:outline-none"
                             />
                             <input
@@ -545,6 +553,14 @@ export default function CreatorDashboardPage() {
                               className="w-full rounded-lg border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-xs text-white placeholder:text-neutral-500 focus:border-amber-400 focus:outline-none"
                             />
                           </div>
+                          {Number(requestedUsesInput) >= 1 && (
+                            <p className="text-[10.5px] text-amber-300 font-medium">
+                              +{Math.floor(Number(requestedUsesInput))} extra uses &rarr; New total will be{' '}
+                              <strong>
+                                {(couponStatus.usageLimit || creator?.couponUsageLimit || 10) + Math.floor(Number(requestedUsesInput))} uses
+                              </strong>
+                            </p>
+                          )}
                           {couponRequestError && (
                             <p className="text-[11px] text-rose-400">{couponRequestError}</p>
                           )}

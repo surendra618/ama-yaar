@@ -26,7 +26,7 @@ import {
   Download,
 } from 'lucide-react';
 import api from '../../../lib/axios';
-import { publicCoupons } from '../../coupons/publicCoupons';
+import { publicCoupons, applicableCoupons, getCouponChipState } from '../../coupons/publicCoupons';
 import { INDIA_STATES_CITIES, ALL_INDIAN_STATES } from '../../../data/indiaLocations';
 import {
   fetchAddresses,
@@ -67,6 +67,7 @@ export default function CheckoutPage() {
   const [activeCoupons, setActiveCoupons] = useState([]);
   const [receiptOpen, setReceiptOpen] = useState(false);
   const [stockNotice, setStockNotice] = useState('');
+  const checkoutMode = paymentMethod === 'COD' ? 'cod' : 'prepaid';
   const selectedAddr = addresses.find((a) => a._id === selectedAddressId) || addresses[0];
   const gstPreview = items.length > 0 && summary.gstSettings
     ? calculateGst({
@@ -87,12 +88,18 @@ export default function CheckoutPage() {
     ? Math.max(0, Math.round((Number(summary.total) || 0) - (Number(summary.taxAdded ?? summary.tax) || 0) + (Number(gstPreview.taxAdded) || 0)))
     : (Number(summary.total) || 0);
   const summaryCount = items.reduce((count, item) => count + (item.quantity || 1), 0);
+  const availableCoupons = applicableCoupons(activeCoupons, summary);
 
   const changeItemQty = (item, delta) => {
     setStockNotice('');
+    const checkoutMode = paymentMethod === 'COD' ? 'cod' : 'prepaid';
     const nextQty = (item.quantity || 1) + delta;
     if (nextQty <= 0) {
-      dispatch(removeCartItem(item._id));
+      dispatch(removeCartItem({
+        itemId: item._id,
+        paymentMode: checkoutMode,
+        ...(selectedAddr?.phone ? { phone: selectedAddr.phone } : {}),
+      }));
       return;
     }
     const maxStock = item.maxStock ?? getAvailableStock(item.product, item.variant);
@@ -100,12 +107,26 @@ export default function CheckoutPage() {
       setStockNotice(`Only ${maxStock} in stock${item.variant?.size ? ` for size ${item.variant.size}` : ''}.`);
       return;
     }
-    dispatch(updateCartItem({ itemId: item._id, quantity: nextQty }))
+    dispatch(updateCartItem({
+      itemId: item._id,
+      quantity: nextQty,
+      paymentMode: checkoutMode,
+      ...(selectedAddr?.phone ? { phone: selectedAddr.phone } : {}),
+    }))
       .unwrap()
       .catch((err) => {
         setStockNotice(typeof err === 'string' ? err : 'Unable to update quantity');
       });
   };
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    dispatch(fetchCart({
+      paymentMode: checkoutMode,
+      ...(selectedAddr?.phone ? { phone: selectedAddr.phone } : {}),
+      silent: true,
+    }));
+  }, [dispatch, isAuthenticated, checkoutMode, selectedAddr?.phone]);
 
   useEffect(() => {
     if (step === 3 && currentOrder?._id) setReceiptOpen(true);
@@ -1025,7 +1046,9 @@ export default function CheckoutPage() {
                     onClick={handlePlaceOrder}
                     className="flex items-center gap-2.5 rounded-lg bg-black px-8 py-4 text-xs font-black text-white uppercase tracking-wider shadow-md hover:bg-neutral-800 transition duration-200 disabled:opacity-50"
                   >
-                    {orderPlacing ? 'Securing Order...' : `Pay ₹${payable.toLocaleString('en-IN')} & Place Order`}
+                    {paymentMethod === 'COD' || payable <= 0
+                      ? 'Place Order'
+                      : `Pay ₹${payable.toLocaleString('en-IN')} & Place Order`}
                   </button>
                 </div>
               </div>
@@ -1113,8 +1136,34 @@ export default function CheckoutPage() {
             <div className="my-4 rounded-xl border border-neutral-200/80 bg-neutral-50/60 p-3.5 space-y-2.5">
               <div className="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-black">
                 <Tag className="h-3.5 w-3.5 text-black" />
-                <span>Promo Coupon</span>
+                <span>Promo Coupon &amp; Auto Offers</span>
               </div>
+
+              {summary.autoOffer && (
+                <div className="flex items-center justify-between rounded-lg bg-emerald-50 p-2.5 border border-emerald-200">
+                  <div className="flex items-center gap-2">
+                    <Check className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                    <div>
+                      <span className="text-xs font-black uppercase text-emerald-900 tracking-wider">
+                        {summary.autoOffer.title} ({summary.autoOffer.code}) Auto Applied
+                      </span>
+                      <p className="text-[10px] text-emerald-700 font-medium">
+                        {summary.autoOffer.subtitle} &bull; Saved ₹{summary.autoOffer.discountAmount?.toLocaleString('en-IN')}!
+                      </p>
+                    </div>
+                  </div>
+                  <span className="text-[10px] font-black uppercase text-emerald-700 bg-white border border-emerald-200 px-2 py-0.5 rounded-full shrink-0">
+                    Active
+                  </span>
+                </div>
+              )}
+
+              {!summary.autoOffer && summary.nextOfferNudge && (
+                <div className="rounded-lg bg-amber-50 border border-amber-200/80 px-2.5 py-2 text-[11px] font-semibold text-amber-900">
+                  Add <strong>₹{summary.nextOfferNudge.amountNeeded?.toLocaleString('en-IN')}</strong> more to unlock{' '}
+                  <strong>{summary.nextOfferNudge.title}</strong> ({summary.nextOfferNudge.subtitle})
+                </div>
+              )}
 
               {coupon ? (
                 <div className="flex items-center justify-between rounded-lg bg-emerald-50 p-2.5 border border-emerald-200">
@@ -1132,7 +1181,10 @@ export default function CheckoutPage() {
                   <button
                     onClick={() => {
                       if (isCreatorPromoCode(coupon.code)) setCreatorPromoActive(false);
-                      dispatch(removeCoupon());
+                      dispatch(removeCoupon({
+                        paymentMode: paymentMethod === 'COD' ? 'cod' : 'prepaid',
+                        ...(selectedAddr?.phone ? { phone: selectedAddr.phone } : {}),
+                      }));
                     }}
                     className="text-[11px] font-black uppercase text-rose-600 hover:underline cursor-pointer"
                   >
@@ -1152,7 +1204,11 @@ export default function CheckoutPage() {
                     <button
                       onClick={() => {
                         if (couponCodeInput.trim()) {
-                          dispatch(applyCoupon(couponCodeInput.trim().toUpperCase()));
+                          dispatch(applyCoupon({
+                            code: couponCodeInput.trim().toUpperCase(),
+                            paymentMode: paymentMethod === 'COD' ? 'cod' : 'prepaid',
+                            ...(selectedAddr?.phone ? { phone: selectedAddr.phone } : {}),
+                          }));
                           setCouponCodeInput('');
                         }
                       }}
@@ -1164,45 +1220,52 @@ export default function CheckoutPage() {
                   </div>
 
                   {/* Active Coupons List */}
-                  {activeCoupons.length > 0 && (
+                  {availableCoupons.length > 0 && (
                     <div className="space-y-1 pt-1">
                       <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-400 block">
-                        Tap to Apply Active Coupon ({activeCoupons.length}):
+                        Tap to Apply Active Coupon ({availableCoupons.length}):
                       </span>
                       <div className="flex flex-wrap gap-1.5">
-                        {activeCoupons.map((c) => (
-                          <button
-                            key={c._id || c.code}
-                            type="button"
-                            disabled={c.alreadyUsed || actionLoading}
-                            onClick={() => dispatch(applyCoupon(c.code))}
-                            className={`rounded-md border px-2 py-1 text-[10px] font-black uppercase tracking-wider flex items-center gap-1 shadow-2xs transition ${
-                              c.alreadyUsed
-                                ? 'border-neutral-200 bg-neutral-100 text-neutral-400 cursor-not-allowed line-through'
-                                : 'border-neutral-200 bg-white hover:bg-neutral-100 text-black hover:border-black active:scale-95 cursor-pointer'
-                            }`}
-                            title={
-                              c.alreadyUsed
-                                ? c.ineligibleReason || 'Already used'
-                                : c.discountType === 'percentage'
-                                ? `${c.discountValue}% OFF (Min: ₹${c.minOrderValue || 0})`
-                                : c.discountType === 'fixed'
-                                ? `₹${c.discountValue} OFF (Min: ₹${c.minOrderValue || 0})`
-                                : 'Free Delivery'
-                            }
-                          >
-                            <span>+{c.code}</span>
-                            <span className="text-[9px] text-neutral-500 font-medium">
-                              ({c.alreadyUsed
-                                ? 'Used'
-                                : c.discountType === 'percentage'
-                                ? `${c.discountValue}%`
-                                : c.discountType === 'fixed'
-                                ? `₹${c.discountValue}`
-                                : 'Free Ship'})
-                            </span>
-                          </button>
-                        ))}
+                        {availableCoupons.map((c) => {
+                          const chip = getCouponChipState(c, summary);
+                          return (
+                            <button
+                              key={c._id || c.code}
+                              type="button"
+                              disabled={chip.disabled || actionLoading}
+                              onClick={() => dispatch(applyCoupon({
+                                code: c.code,
+                                paymentMode: paymentMethod === 'COD' ? 'cod' : 'prepaid',
+                                ...(selectedAddr?.phone ? { phone: selectedAddr.phone } : {}),
+                              }))}
+                              className={`rounded-md border px-2 py-1 text-[10px] font-black uppercase tracking-wider flex items-center gap-1 shadow-2xs transition ${
+                                chip.disabled
+                                  ? 'border-neutral-200 bg-neutral-100 text-neutral-400 cursor-not-allowed line-through'
+                                  : 'border-neutral-200 bg-white hover:bg-neutral-100 text-black hover:border-black active:scale-95 cursor-pointer'
+                              }`}
+                              title={
+                                chip.disabled
+                                  ? chip.reason
+                                  : c.discountType === 'percentage'
+                                  ? `${c.discountValue}% OFF (Min: ₹${c.minOrderValue || 0})`
+                                  : c.discountType === 'fixed'
+                                  ? `₹${c.discountValue} OFF (Min: ₹${c.minOrderValue || 0})`
+                                  : 'Free Delivery'
+                              }
+                            >
+                              <span>+{c.code}</span>
+                              <span className="text-[9px] text-neutral-500 font-medium">
+                                ({chip.disabled
+                                  ? chip.badge
+                                  : c.discountType === 'percentage'
+                                  ? `${c.discountValue}%`
+                                  : c.discountType === 'fixed'
+                                  ? `₹${c.discountValue}`
+                                  : 'Free Ship'})
+                              </span>
+                            </button>
+                          );
+                        })}
                       </div>
                     </div>
                   )}
@@ -1229,7 +1292,14 @@ export default function CheckoutPage() {
               </div>
               {summary.couponDiscount > 0 && (
                 <div className="flex justify-between text-emerald-600 font-extrabold">
-                  <span>Discount on Selling Price</span>
+                  <span>
+                    Discount on Selling Price
+                    {summary.autoOffer?.code
+                      ? ` (${summary.autoOffer.code} · Auto Applied)`
+                      : coupon?.code
+                      ? ` (${coupon.code})`
+                      : ''}
+                  </span>
                   <span>-₹{summary.couponDiscount?.toLocaleString('en-IN')}</span>
                 </div>
               )}

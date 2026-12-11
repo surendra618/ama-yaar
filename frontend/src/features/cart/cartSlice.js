@@ -82,7 +82,10 @@ const recalcLocalSummary = (state) => {
   } catch (_) {}
 };
 
-export const fetchCart = createAsyncThunk('cart/fetch', async (_, { getState, rejectWithValue }) => {
+export const fetchCart = createAsyncThunk('cart/fetch', async (arg = {}, { getState, rejectWithValue }) => {
+  const paymentMode = typeof arg === 'object' ? arg?.paymentMode : undefined;
+  const phone = typeof arg === 'object' ? arg?.phone : undefined;
+  const silent = typeof arg === 'object' && Boolean(arg?.silent);
   const { auth } = getState();
   if (auth?.isAuthenticated) {
     try {
@@ -112,7 +115,13 @@ export const fetchCart = createAsyncThunk('cart/fetch', async (_, { getState, re
         } catch (_) {}
       }
 
-      const { data } = await api.get('/cart');
+      const params = {};
+      if (paymentMode) params.paymentMode = paymentMode;
+      if (phone) params.phone = phone;
+      const { data } = await api.get('/cart', {
+        params: Object.keys(params).length ? params : undefined,
+        ...(silent ? { skipLoader: true } : {}),
+      });
       return data.data;
     } catch (err) {
       return rejectWithValue(err.response?.data?.message || err.message);
@@ -152,11 +161,15 @@ export const addToCart = createAsyncThunk(
 
 export const updateCartItem = createAsyncThunk(
   'cart/updateItem',
-  async ({ itemId, quantity }, { getState, rejectWithValue }) => {
+  async ({ itemId, quantity, paymentMode, phone }, { getState, rejectWithValue }) => {
     const { auth } = getState();
     if (auth?.isAuthenticated && !String(itemId).startsWith('guest_')) {
       try {
-        const { data } = await api.put(`/cart/items/${itemId}`, { quantity });
+        const { data } = await api.put(`/cart/items/${itemId}`, {
+          quantity,
+          ...(paymentMode ? { paymentMode } : {}),
+          ...(phone ? { phone } : {}),
+        });
         return data.data;
       } catch (err) {
         return rejectWithValue(err.response?.data?.message || err.message);
@@ -168,11 +181,19 @@ export const updateCartItem = createAsyncThunk(
 
 export const removeCartItem = createAsyncThunk(
   'cart/removeItem',
-  async (itemId, { getState, rejectWithValue }) => {
+  async (arg, { getState, rejectWithValue }) => {
+    const itemId = typeof arg === 'object' ? arg?.itemId : arg;
+    const paymentMode = typeof arg === 'object' ? arg?.paymentMode : undefined;
+    const phone = typeof arg === 'object' ? arg?.phone : undefined;
     const { auth } = getState();
     if (auth?.isAuthenticated && !String(itemId).startsWith('guest_')) {
       try {
-        const { data } = await api.delete(`/cart/items/${itemId}`);
+        const params = {};
+        if (paymentMode) params.paymentMode = paymentMode;
+        if (phone) params.phone = phone;
+        const { data } = await api.delete(`/cart/items/${itemId}`, {
+          params: Object.keys(params).length ? params : undefined,
+        });
         return data.data;
       } catch (err) {
         return rejectWithValue(err.response?.data?.message || err.message);
@@ -186,11 +207,17 @@ export const applyCoupon = createAsyncThunk(
   'cart/applyCoupon',
   async (codeOrPayload, { rejectWithValue }) => {
     const code = typeof codeOrPayload === 'string' ? codeOrPayload : codeOrPayload?.code;
+    const paymentMode = typeof codeOrPayload === 'object' ? codeOrPayload?.paymentMode : undefined;
+    const phone = typeof codeOrPayload === 'object' ? codeOrPayload?.phone : undefined;
     const silent = typeof codeOrPayload === 'object' && codeOrPayload?.silent;
     try {
       const { data } = await api.post(
         '/cart/coupon',
-        { code },
+        {
+          code,
+          ...(paymentMode ? { paymentMode } : {}),
+          ...(phone ? { phone } : {}),
+        },
         silent ? { skipErrorToast: true } : undefined
       );
       return data.data;
@@ -202,9 +229,16 @@ export const applyCoupon = createAsyncThunk(
 
 export const removeCoupon = createAsyncThunk(
   'cart/removeCoupon',
-  async (_, { rejectWithValue }) => {
+  async (arg = {}, { rejectWithValue }) => {
+    const paymentMode = typeof arg === 'object' ? arg?.paymentMode : undefined;
+    const phone = typeof arg === 'object' ? arg?.phone : undefined;
     try {
-      const { data } = await api.delete('/cart/coupon');
+      const params = {};
+      if (paymentMode) params.paymentMode = paymentMode;
+      if (phone) params.phone = phone;
+      const { data } = await api.delete('/cart/coupon', {
+        params: Object.keys(params).length ? params : undefined,
+      });
       return data.data;
     } catch (err) {
       return rejectWithValue(err.response?.data?.message || err.message);
@@ -354,8 +388,10 @@ const cartSlice = createSlice({
     };
 
     builder
-      .addCase(fetchCart.pending, (state) => {
-        state.loading = true;
+      .addCase(fetchCart.pending, (state, action) => {
+        if (!action.meta.arg?.silent) {
+          state.loading = true;
+        }
       })
       .addCase(fetchCart.fulfilled, (state, action) => {
         if (action.payload) handleCartData(state, action);

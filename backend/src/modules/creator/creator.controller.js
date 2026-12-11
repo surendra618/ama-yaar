@@ -79,6 +79,17 @@ const reissueCouponAdmin = asyncHandler(async (req, res) => {
   res.status(200).json(new ApiResponse(200, data, message));
 });
 
+const toggleCouponStatusAdmin = asyncHandler(async (req, res) => {
+  const data = await service.toggleCreatorCouponStatusAdmin(req.params.id, req.body || {});
+  const message = data?.isActive ? 'Creator coupon activated' : 'Creator coupon deactivated';
+  res.status(200).json(new ApiResponse(200, data, message));
+});
+
+const rejectCouponAdmin = asyncHandler(async (req, res) => {
+  const data = await service.rejectCouponRequestAdmin(req.params.id, req.body || {});
+  res.status(200).json(new ApiResponse(200, data, 'Coupon request declined'));
+});
+
 const listPayoutsAdmin = asyncHandler(async (req, res) => {
   const data = await service.listPayoutsAdmin(req.query);
   res.status(200).json(new ApiResponse(200, data));
@@ -113,6 +124,8 @@ module.exports = {
   updateStatusAdmin,
   updateSettingsAdmin,
   reissueCouponAdmin,
+  toggleCouponStatusAdmin,
+  rejectCouponAdmin,
   listPayoutsAdmin,
   processPayoutAdmin,
   updateFeaturedProductsAdmin,

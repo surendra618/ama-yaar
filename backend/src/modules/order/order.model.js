@@ -12,7 +12,7 @@ const orderSchema = new mongoose.Schema(
         variant: { size: String, color: String },
         quantity: { type: Number, required: true, min: 1 },
         price: { type: Number, required: true },
-        // GST snapshot at the time of the order (per line, after the line's share of the coupon).
+        // GST is calculated on the full line price before coupon discount; netPaid records the discounted amount.
         hsnCode: { type: String },
         gstRate: { type: Number },
         taxableValue: { type: Number },
@@ -72,6 +72,8 @@ const orderSchema = new mongoose.Schema(
     productDiscount: { type: Number, default: 0 },
     couponDiscount: { type: Number, default: 0 },
     couponCode: { type: String },
+    autoOfferCode: { type: String },
+    autoOfferTitle: { type: String },
     // True once this order has used up one of the coupon's uses (COD at placement, online after payment).
     couponCounted: { type: Boolean, default: false },
     // True while this order holds stock (taken when placed, given back when cancelled).

@@ -6,7 +6,7 @@ export const fetchActiveCoupons = createAsyncThunk(
   'coupons/fetchActive',
   async (_, { rejectWithValue }) => {
     try {
-      const { data } = await api.get('/coupons', { params: { activeOnly: 'true' } });
+      const { data } = await api.get('/coupons/active');
       return data.data;
     } catch (err) {
       return rejectWithValue(err.response?.data?.message || err.message);

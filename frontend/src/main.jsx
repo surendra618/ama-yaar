@@ -5,7 +5,11 @@ import { RouterProvider } from 'react-router-dom';
 import { store } from './app/store';
 import { router } from './app/router';
 import ToastContainer from './components/ToastContainer';
+import { loadPhoneLoginSetting } from './lib/authSettings';
 import './index.css';
+
+// Preload admin auth settings (e.g. phoneLoginEnabled) immediately on app boot
+loadPhoneLoginSetting();
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>

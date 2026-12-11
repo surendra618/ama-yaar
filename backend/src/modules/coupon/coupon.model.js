@@ -14,7 +14,7 @@ const couponSchema = new mongoose.Schema(
     // Per-user usage cap: 0 = unlimited per user, 1 = once per user.
     perUserLimit: { type: Number, min: 0 },
     // When true, only users with no prior non-cancelled orders can use this coupon.
-    newUsersOnly: { type: Boolean, default: false },
+    newUsersOnly: { type: Boolean },
     // When true, also match delivery/account phone numbers across accounts.
     restrictByPhone: { type: Boolean },
     isActive: { type: Boolean, default: true },

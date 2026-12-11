@@ -13,6 +13,12 @@ const EMPTY_FORM = {
   showBadge: true,
   sortOrder: 0,
   isActive: true,
+  discountType: 'fixed',
+  discountValue: '',
+  maxDiscount: '',
+  minOrderValue: '',
+  paymentMode: 'all',
+  autoApply: true,
 };
 
 export default function OffersManagerPage() {
@@ -61,6 +67,12 @@ export default function OffersManagerPage() {
       showBadge: offer.showBadge !== false,
       sortOrder: offer.sortOrder ?? 0,
       isActive: offer.isActive !== false,
+      discountType: offer.discountType || 'fixed',
+      discountValue: offer.discountValue ?? '',
+      maxDiscount: offer.maxDiscount ?? '',
+      minOrderValue: offer.minOrderValue ?? '',
+      paymentMode: offer.paymentMode || 'all',
+      autoApply: offer.autoApply !== false,
     });
     setModalOpen(true);
   };
@@ -75,6 +87,12 @@ export default function OffersManagerPage() {
       showBadge: Boolean(form.showBadge),
       sortOrder: Number(form.sortOrder) || 0,
       isActive: Boolean(form.isActive),
+      discountType: form.discountType || 'fixed',
+      discountValue: form.discountValue === '' ? undefined : Number(form.discountValue),
+      maxDiscount: form.maxDiscount === '' ? null : Number(form.maxDiscount),
+      minOrderValue: form.minOrderValue === '' ? undefined : Number(form.minOrderValue),
+      paymentMode: form.paymentMode || 'all',
+      autoApply: Boolean(form.autoApply),
     };
 
     try {
@@ -143,8 +161,19 @@ export default function OffersManagerPage() {
     },
     {
       key: 'subtitle',
-      header: 'Condition / Subtitle',
-      render: (o) => <span className="text-xs text-slate-600">{o.subtitle}</span>,
+      header: 'Condition & Rule',
+      render: (o) => (
+        <div>
+          <span className="text-xs text-slate-700 font-medium block">{o.subtitle}</span>
+          <span className="text-[10px] text-slate-500">
+            {o.discountType === 'percentage' ? `${o.discountValue || 0}%` : `₹${o.discountValue || 0}`} off
+            {' · '}
+            {o.paymentMode === 'cod' ? 'COD only' : o.paymentMode === 'prepaid' ? 'Prepaid only' : 'All payments'}
+            {Number(o.minOrderValue) > 0 ? ` · Min ₹${o.minOrderValue}` : ''}
+            {o.autoApply === false ? ' · Display only' : ''}
+          </span>
+        </div>
+      ),
     },
     {
       key: 'code',
@@ -291,7 +320,7 @@ export default function OffersManagerPage() {
       {/* Create / Edit Modal */}
       {modalOpen && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl space-y-4">
+          <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="text-base font-bold text-slate-900">
                 {editingOffer ? 'Edit Product Offer' : 'Create Product Offer'}
@@ -331,9 +360,85 @@ export default function OffersManagerPage() {
                   maxLength={140}
                   value={form.subtitle}
                   onChange={(e) => setForm({ ...form, subtitle: e.target.value })}
-                  placeholder="e.g. Prepaid above ₹1849"
+                  placeholder="e.g. Prepaid above ₹1849 or COD above ₹2000"
                   className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium text-slate-900 focus:border-slate-900 focus:outline-none"
                 />
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 rounded-xl border border-slate-100 bg-slate-50/70 p-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    Discount Type
+                  </label>
+                  <select
+                    value={form.discountType}
+                    onChange={(e) => setForm({ ...form, discountType: e.target.value })}
+                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:border-slate-900 focus:outline-none"
+                  >
+                    <option value="fixed">Fixed (₹)</option>
+                    <option value="percentage">Percentage (%)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    {form.discountType === 'percentage' ? 'Discount %' : 'Discount ₹'}
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    max={form.discountType === 'percentage' ? '100' : undefined}
+                    value={form.discountValue}
+                    onChange={(e) => setForm({ ...form, discountValue: e.target.value })}
+                    placeholder="Auto from title"
+                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:border-slate-900 focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    Min. Order (₹)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={form.minOrderValue}
+                    onChange={(e) => setForm({ ...form, minOrderValue: e.target.value })}
+                    placeholder="0"
+                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:border-slate-900 focus:outline-none"
+                  />
+                </div>
+
+                <div className={form.discountType === 'percentage' ? 'col-span-2' : 'col-span-2 sm:col-span-3'}>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    Payment Mode Condition
+                  </label>
+                  <select
+                    value={form.paymentMode}
+                    onChange={(e) => setForm({ ...form, paymentMode: e.target.value })}
+                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:border-slate-900 focus:outline-none"
+                  >
+                    <option value="all">All Payment Modes (UPI, Card &amp; COD)</option>
+                    <option value="prepaid">Prepaid Only (UPI / Card / Netbanking)</option>
+                    <option value="cod">Cash on Delivery (COD) Only</option>
+                  </select>
+                </div>
+
+                {form.discountType === 'percentage' && (
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                      Max Cap (₹)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={form.maxDiscount}
+                      onChange={(e) => setForm({ ...form, maxDiscount: e.target.value })}
+                      placeholder="Optional"
+                      className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:border-slate-900 focus:outline-none"
+                    />
+                  </div>
+                )}
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -379,7 +484,17 @@ export default function OffersManagerPage() {
                 />
               </div>
 
-              <div className="flex items-center justify-between pt-1">
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={form.autoApply}
+                    onChange={(e) => setForm({ ...form, autoApply: e.target.checked })}
+                    className="h-4 w-4 accent-emerald-600"
+                  />
+                  Auto-apply in cart &amp; checkout
+                </label>
+
                 <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
                   <input
                     type="checkbox"

@@ -682,10 +682,12 @@ function buildCouponStatus(creator, coupon) {
   return {
     state,
     label: couponReasonLabel(state),
+    isActive: coupon ? coupon.isActive !== false : false,
     code: creator?.couponCode || '',
     requestStatus: creator?.couponRequestStatus || 'none',
     requestReason: creator?.couponRequestReason || '',
     requestedUses: creator?.couponRequestedUses || null,
+    requestedExtraUses: creator?.couponRequestedExtraUses || null,
     requestedAt: creator?.couponRequestedAt || null,
     expiryDate: coupon?.expiryDate || null,
     usageLimit: Number(coupon?.usageLimit) || 0,
@@ -705,7 +707,7 @@ async function getCreatorCouponStatus(creator) {
   return buildCouponStatus(creator, coupon);
 }
 
-async function requestCouponRenewal(userId, { requestedUses, reason } = {}) {
+async function requestCouponRenewal(userId, { extraUses, requestedUses, reason } = {}) {
   const creator = await Creator.findOne({ user: userId });
   if (!creator) throw new ApiError(404, 'Creator profile not found.');
   if (creator.status !== 'approved') {
@@ -717,23 +719,41 @@ async function requestCouponRenewal(userId, { requestedUses, reason } = {}) {
 
   const current = await getCreatorCouponStatus(creator);
   const currentLimit = current.usageLimit || creatorCouponUses(creator);
+  const isIncrease = current.state === 'active';
   let targetUses;
-  if (requestedUses !== undefined && requestedUses !== null && String(requestedUses).trim() !== '') {
-    targetUses = parseUses(requestedUses);
-    if (current.state === 'active' && current.usageLimit > 0 && targetUses <= current.usageLimit) {
-      throw new ApiError(400, `Requested uses must be greater than your current limit (${current.usageLimit}).`);
+  let storedExtraUses = null;
+
+  if (isIncrease) {
+    if (extraUses !== undefined && extraUses !== null && String(extraUses).trim() !== '') {
+      storedExtraUses = parseUses(extraUses);
+      targetUses = currentLimit + storedExtraUses;
+    } else if (requestedUses !== undefined && requestedUses !== null && String(requestedUses).trim() !== '') {
+      targetUses = parseUses(requestedUses);
+      if (current.usageLimit > 0 && targetUses <= current.usageLimit) {
+        throw new ApiError(400, `Requested uses must be greater than your current limit (${current.usageLimit}).`);
+      }
+      storedExtraUses = targetUses - currentLimit;
+    } else {
+      storedExtraUses = 5;
+      targetUses = currentLimit + storedExtraUses;
     }
   } else {
-    targetUses = current.state === 'active' ? currentLimit + 10 : currentLimit;
+    const rawNewUses = extraUses !== undefined && extraUses !== null && String(extraUses).trim() !== ''
+      ? extraUses
+      : requestedUses;
+    targetUses = rawNewUses !== undefined && rawNewUses !== null && String(rawNewUses).trim() !== ''
+      ? parseUses(rawNewUses)
+      : currentLimit;
   }
 
   const cleanReason = typeof reason === 'string' ? reason.trim().slice(0, 240) : '';
-  const defaultReason = current.state === 'active'
-    ? `Increase uses from ${currentLimit} to ${targetUses}`
+  const defaultReason = isIncrease
+    ? `Add +${storedExtraUses} extra uses (${currentLimit} → ${targetUses} total)`
     : current.label;
 
   creator.couponRequestStatus = 'pending';
   creator.couponRequestedUses = targetUses;
+  creator.couponRequestedExtraUses = storedExtraUses;
   creator.couponRequestReason = cleanReason || defaultReason;
   creator.couponRequestedAt = new Date();
   await creator.save();
@@ -746,14 +766,14 @@ async function requestCouponRenewal(userId, { requestedUses, reason } = {}) {
       creatorCode: creator.creatorCode,
       couponCode: creator.couponCode,
       requestedUses: targetUses,
+      requestedExtraUses: storedExtraUses,
       reason: creator.couponRequestReason,
       pendingCount: pendingCouponRequests,
     });
   } catch (_) {}
 
-  const isIncrease = current.state === 'active';
   const summaryText = isIncrease
-    ? `requested to increase coupon uses from ${currentLimit} to ${targetUses}`
+    ? `requested +${storedExtraUses} extra coupon uses (from ${currentLimit} to ${targetUses} total)`
     : `asked for a new coupon because their code is ${current.label} (requested ${targetUses} uses)`;
   const emailTasks = [
     notifyAdmins({
@@ -784,10 +804,10 @@ async function requestCouponRenewal(userId, { requestedUses, reason } = {}) {
         html: `
           <div style="font-family:sans-serif;max-width:520px;margin:auto;padding:20px;color:#111;">
             <p>Hi ${esc(creator.name)},</p>
-            <p>We received your request ${isIncrease ? `to increase uses on <strong>${esc(creator.couponCode)}</strong> to <strong>${targetUses}</strong>` : `for a new audience coupon (${targetUses} uses) because your current code is <strong>${esc(current.label)}</strong>`}. It is pending with our team.</p>
+            <p>We received your request ${isIncrease ? `to add <strong>+${storedExtraUses}</strong> extra uses on <strong>${esc(creator.couponCode)}</strong> (new total: <strong>${targetUses}</strong>)` : `for a new audience coupon (${targetUses} uses) because your current code is <strong>${esc(current.label)}</strong>`}. It is pending with our team.</p>
           </div>
         `,
-        text: `Hi ${creator.name}, we received your coupon request (${targetUses} uses). It is pending with our team.`,
+        text: `Hi ${creator.name}, we received your coupon request (${isIncrease ? `+${storedExtraUses} extra uses, ${targetUses} total` : `${targetUses} uses`}). It is pending with our team.`,
       })
     );
   }
@@ -850,6 +870,7 @@ async function issueNewCreatorCoupon(creator) {
   creator.couponRequestStatus = 'none';
   creator.couponRequestReason = '';
   creator.couponRequestedUses = null;
+  creator.couponRequestedExtraUses = null;
   await creator.save();
   return coupon;
 }
@@ -880,6 +901,7 @@ async function fulfillCouponRequestAdmin(id, { couponUsageLimit, customerDiscoun
     creator.couponRequestStatus = 'none';
     creator.couponRequestReason = '';
     creator.couponRequestedUses = null;
+    creator.couponRequestedExtraUses = null;
     await creator.save();
     coupon = await Coupon.findOne({ code: creator.couponCode }).lean();
 
@@ -932,9 +954,110 @@ async function fulfillCouponRequestAdmin(id, { couponUsageLimit, customerDiscoun
     couponRequestStatus: 'none',
     couponRequestReason: '',
     couponRequestedUses: null,
+    couponRequestedExtraUses: null,
     pendingCouponRequests,
     pendingPayoutRequests,
     couponStatus: buildCouponStatus(creator, coupon),
+  };
+}
+
+async function rejectCouponRequestAdmin(id, { reason } = {}) {
+  const creator = await Creator.findById(id);
+  if (!creator) throw new ApiError(404, 'Creator not found');
+  if (creator.couponRequestStatus !== 'pending') {
+    throw new ApiError(400, 'No pending coupon request for this creator.');
+  }
+
+  const cleanReason = typeof reason === 'string' ? reason.trim().slice(0, 240) : '';
+  creator.couponRequestStatus = 'none';
+  creator.couponRequestReason = '';
+  creator.couponRequestedUses = null;
+  creator.couponRequestedExtraUses = null;
+  creator.couponRequestedAt = null;
+  await creator.save();
+
+  if (creator.email && !isPlaceholderEmail(creator.email)) {
+    await sendEmail({
+      to: creator.email,
+      subject: 'Update on your AMA-YAAR coupon request',
+      html: `
+        <div style="font-family:sans-serif;max-width:520px;margin:auto;padding:20px;color:#111;">
+          <p>Hi ${esc(creator.name)},</p>
+          <p>Your recent request for additional coupon uses could not be approved at this time${cleanReason ? ` (${esc(cleanReason)})` : ''}.</p>
+          <p>Your creator account and dashboard remain active.</p>
+        </div>
+      `,
+      text: `Hi ${creator.name}, your recent coupon request was declined${cleanReason ? ` (${cleanReason})` : ''}. Your creator account and dashboard remain active.`,
+    }).catch(() => {});
+  }
+
+  const [pendingCouponRequests, pendingPayoutRequests, couponStatus] = await Promise.all([
+    Creator.countDocuments({ couponRequestStatus: 'pending' }),
+    countOpenPayoutRequests(),
+    getCreatorCouponStatus(creator),
+  ]);
+  try {
+    emitAdminEvent('creator_counts_updated', { pendingCouponRequests, pendingPayoutRequests });
+  } catch (_) {}
+
+  return {
+    _id: creator._id,
+    couponRequestStatus: 'none',
+    couponRequestReason: '',
+    couponRequestedUses: null,
+    couponRequestedExtraUses: null,
+    pendingCouponRequests,
+    pendingPayoutRequests,
+    couponStatus,
+  };
+}
+
+async function toggleCreatorCouponStatusAdmin(id, { isActive } = {}) {
+  if (typeof isActive !== 'boolean') {
+    throw new ApiError(400, 'isActive must be a boolean');
+  }
+
+  const creator = await Creator.findById(id);
+  if (!creator) throw new ApiError(404, 'Creator not found');
+
+  if (isActive && creator.status !== 'approved') {
+    throw new ApiError(400, 'Approve this creator before activating their coupon.');
+  }
+
+  if (!creator.couponCode) {
+    if (!isActive) {
+      throw new ApiError(400, 'This creator does not have a coupon code yet.');
+    }
+    await syncCreatorCoupon(creator);
+    await creator.save();
+  } else if (isActive) {
+    const existingCoupon = await Coupon.findOne({ code: creator.couponCode });
+    if (!existingCoupon || couponBelongsToOther(existingCoupon, creator)) {
+      await syncCreatorCoupon(creator);
+      await creator.save();
+    } else {
+      if (
+        Number(existingCoupon.usageLimit) > 0
+        && Number(existingCoupon.usedCount || 0) >= Number(existingCoupon.usageLimit)
+      ) {
+        throw new ApiError(400, 'Coupon usage limit is reached. Increase uses or issue a new coupon first.');
+      }
+      const { now, expiry } = couponWindow();
+      existingCoupon.isActive = true;
+      if (!existingCoupon.startDate || existingCoupon.startDate > now) existingCoupon.startDate = now;
+      if (!existingCoupon.expiryDate || existingCoupon.expiryDate < now) existingCoupon.expiryDate = expiry;
+      await existingCoupon.save();
+    }
+  } else {
+    await deactivateCreatorCoupon(creator);
+  }
+
+  const couponStatus = await getCreatorCouponStatus(creator);
+  return {
+    _id: creator._id,
+    couponCode: creator.couponCode,
+    isActive: couponStatus.state === 'active',
+    couponStatus,
   };
 }
 
@@ -1030,6 +1153,7 @@ async function updateCreatorSettingsAdmin(id, { commissionRate, customerDiscount
       creator.couponRequestStatus = 'none';
       creator.couponRequestReason = '';
       creator.couponRequestedUses = null;
+      creator.couponRequestedExtraUses = null;
     }
   }
 
@@ -1806,6 +1930,8 @@ module.exports = {
   listCreatorsAdmin,
   requestCouponRenewal,
   fulfillCouponRequestAdmin,
+  toggleCreatorCouponStatusAdmin,
+  rejectCouponRequestAdmin,
   updateCreatorSettingsAdmin,
   updateCreatorStatusAdmin,
   listPayoutsAdmin,

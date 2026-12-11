@@ -14,12 +14,25 @@ function buildPhoneMatcher(tenDigits) {
   return new RegExp(`${tenDigits.split('').join('\\D*')}$`);
 }
 
+function isWelcomeCode(code) {
+  return /^(NEWUSER|WELCOME|FIRST)/i.test(String(code || '').trim());
+}
+
+function resolveNewUsersOnly(coupon) {
+  if (coupon?.newUsersOnly !== undefined && coupon?.newUsersOnly !== null) {
+    return Boolean(coupon.newUsersOnly);
+  }
+  return isWelcomeCode(coupon?.code);
+}
+
 function resolvePerUserLimit(coupon) {
   if (coupon?.perUserLimit !== undefined && coupon?.perUserLimit !== null) {
-    return Math.max(0, Math.floor(Number(coupon.perUserLimit) || 0));
+    const val = Math.max(0, Math.floor(Number(coupon.perUserLimit) || 0));
+    if (val === 0 && resolveNewUsersOnly(coupon)) return 1;
+    return val;
   }
-  // Legacy fallback for existing NEWUSER coupons created before perUserLimit existed.
-  if (/^NEWUSER/i.test(String(coupon?.code || '').trim())) {
+  // Legacy fallback for existing welcome/new-user coupons created before perUserLimit existed.
+  if (isWelcomeCode(coupon?.code)) {
     return 1;
   }
   return 0;
@@ -29,14 +42,13 @@ function resolveRestrictByPhone(coupon) {
   if (coupon?.restrictByPhone !== undefined && coupon?.restrictByPhone !== null) {
     return Boolean(coupon.restrictByPhone);
   }
-  return Boolean(coupon?.newUsersOnly) || /^NEWUSER/i.test(String(coupon?.code || '').trim());
+  return resolveNewUsersOnly(coupon) || isWelcomeCode(coupon?.code);
 }
 
 function buildUsedOrderFilter({ userIds = [], phones = [], code = null } = {}) {
   const paymentOr = [
     { 'paymentInfo.provider': 'cod' },
     { 'paymentInfo.status': { $in: ['paid', 'refunded', 'refund_pending'] } },
-    { couponCounted: true },
   ];
   const filter = {
     status: { $ne: 'cancelled' },
@@ -110,7 +122,7 @@ function serializeCoupon(coupon) {
   return {
     ...plain,
     perUserLimit: resolvePerUserLimit(plain),
-    newUsersOnly: Boolean(plain.newUsersOnly),
+    newUsersOnly: resolveNewUsersOnly(plain),
     restrictByPhone: resolveRestrictByPhone(plain),
   };
 }
@@ -138,8 +150,9 @@ async function assertCouponEligible(coupon, { userId = null, phone = null, subto
     }
 
     const includePhone = resolveRestrictByPhone(coupon);
+    const newUsersOnly = resolveNewUsersOnly(coupon);
 
-    if (coupon.newUsersOnly && (await hasUserPreviousOrders(userId, { phone, includePhone }))) {
+    if (newUsersOnly && (await hasUserPreviousOrders(userId, { phone, includePhone }))) {
       throw new ApiError(400, `Coupon ${coupon.code} is only valid for new users on their first order.`);
     }
 
@@ -242,7 +255,7 @@ async function listPublicActive(userId = null) {
     const usePhoneCheck = resolveRestrictByPhone(coupon);
     const usedByUser = (usePhoneCheck ? phoneCounts : accountCounts).get(coupon.code) || 0;
     const limitReached = perUserLimit > 0 && usedByUser >= perUserLimit;
-    const newUserBlocked = Boolean(coupon.newUsersOnly) && (usePhoneCheck ? hasPhonePriorOrder : hasAccountPriorOrder);
+    const newUserBlocked = resolveNewUsersOnly(coupon) && (usePhoneCheck ? hasPhonePriorOrder : hasAccountPriorOrder);
     const globalLimitReached = coupon.usageLimit > 0 && coupon.usedCount >= coupon.usageLimit;
     const alreadyUsed = limitReached || newUserBlocked || globalLimitReached;
     let ineligibleReason = null;
@@ -295,7 +308,7 @@ async function validateCoupon({ code, cartTotal = 0, userId = null, phone = null
       maxDiscount: coupon.maxDiscount,
       minOrderValue: coupon.minOrderValue,
       perUserLimit: resolvePerUserLimit(coupon),
-      newUsersOnly: Boolean(coupon.newUsersOnly),
+      newUsersOnly: resolveNewUsersOnly(coupon),
       restrictByPhone: resolveRestrictByPhone(coupon),
     },
     discount: Math.round(discount),
@@ -328,11 +341,14 @@ async function create(data) {
   } else {
     payload.perUserLimit = 0;
   }
-  if (payload.newUsersOnly !== undefined) {
-    payload.newUsersOnly = Boolean(payload.newUsersOnly);
+  payload.newUsersOnly = Boolean(payload.newUsersOnly);
+  if (payload.newUsersOnly && payload.perUserLimit === 0) {
+    payload.perUserLimit = 1;
   }
   if (payload.restrictByPhone !== undefined) {
     payload.restrictByPhone = Boolean(payload.restrictByPhone);
+  } else {
+    payload.restrictByPhone = payload.newUsersOnly;
   }
   assertCouponRuleIntegrity(payload);
   const existing = await Coupon.findOne({ code: payload.code });
@@ -353,6 +369,9 @@ async function update(id, data) {
   }
   if (payload.newUsersOnly !== undefined) {
     payload.newUsersOnly = Boolean(payload.newUsersOnly);
+    if (payload.newUsersOnly && (payload.perUserLimit === undefined ? (existing.perUserLimit || 0) === 0 : payload.perUserLimit === 0)) {
+      payload.perUserLimit = 1;
+    }
   }
   if (payload.restrictByPhone !== undefined) {
     payload.restrictByPhone = Boolean(payload.restrictByPhone);
@@ -377,6 +396,27 @@ async function remove(id) {
   return doc;
 }
 
+/**
+ * Atomically claim one use of a coupon without exceeding usageLimit.
+ */
+async function claimCouponUse(code) {
+  const cleanCode = String(code || '').toUpperCase().trim();
+  if (!cleanCode) return false;
+  const result = await Coupon.updateOne(
+    {
+      code: cleanCode,
+      $or: [
+        { usageLimit: { $lte: 0 } },
+        { usageLimit: null },
+        { usageLimit: { $exists: false } },
+        { $expr: { $lt: [{ $ifNull: ['$usedCount', 0] }, '$usageLimit'] } },
+      ],
+    },
+    { $inc: { usedCount: 1 } }
+  );
+  return result.modifiedCount > 0;
+}
+
 module.exports = {
   list,
   listPublicActive,
@@ -387,4 +427,5 @@ module.exports = {
   remove,
   assertCouponEligible,
   resolvePerUserLimit,
+  claimCouponUse,
 };

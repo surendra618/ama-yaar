@@ -2,12 +2,13 @@ const Cart = require('./cart.model');
 const Product = require('../product/product.model');
 const Coupon = require('../coupon/coupon.model');
 const couponService = require('../coupon/coupon.service');
+const productOfferService = require('../productOffer/productOffer.service');
 const ApiError = require('../../utils/ApiError');
 const { resolveItemPrice, getAvailableStock } = require('../product/stock');
 const settingService = require('../setting/setting.service');
 const { calculateGst } = require('../../utils/gst');
 
-async function calculateSummary(cart, customSettings) {
+async function calculateSummary(cart, customSettings, { paymentMode = 'any' } = {}) {
   let subtotal = 0;
   let mrpTotal = 0;
 
@@ -52,22 +53,24 @@ async function calculateSummary(cart, customSettings) {
 
   const productDiscount = Math.max(0, mrpTotal - subtotal);
 
-  let couponDiscount = 0;
-  let couponDetails = null;
+  let manualCouponDiscount = 0;
+  let manualCouponDetails = null;
+  let activeManualCouponDoc = null;
 
   if (cart.coupon && cart.coupon.isActive) {
     const c = cart.coupon;
     const now = new Date();
     if (c.startDate <= now && c.expiryDate >= now && subtotal >= (c.minOrderValue || 0)) {
       if (c.discountType === 'percentage') {
-        couponDiscount = (subtotal * c.discountValue) / 100;
-        if (c.maxDiscount) couponDiscount = Math.min(couponDiscount, c.maxDiscount);
+        manualCouponDiscount = (subtotal * c.discountValue) / 100;
+        if (c.maxDiscount) manualCouponDiscount = Math.min(manualCouponDiscount, c.maxDiscount);
       } else if (c.discountType === 'fixed') {
-        couponDiscount = Math.min(subtotal, c.discountValue);
+        manualCouponDiscount = Math.min(subtotal, c.discountValue);
       } else if (c.discountType === 'freeDelivery') {
-        couponDiscount = 0; // handled via free delivery
+        manualCouponDiscount = 0; // handled via free delivery
       }
-      couponDetails = {
+      activeManualCouponDoc = c;
+      manualCouponDetails = {
         _id: c._id,
         code: c.code,
         discountType: c.discountType,
@@ -75,6 +78,13 @@ async function calculateSummary(cart, customSettings) {
       };
     }
   }
+
+  const discountResolution = await productOfferService.resolveDiscountSelection({
+    subtotal,
+    manualCouponDiscount,
+    manualCoupon: activeManualCouponDoc,
+    paymentMode,
+  });
 
   // Delivery charge configuration from admin settings
   let deliverySettings = customSettings;
@@ -86,9 +96,10 @@ async function calculateSummary(cart, customSettings) {
     }
   }
 
-  const roundedCoupon = Math.round(couponDiscount);
+  const roundedCoupon = discountResolution.effectiveDiscount;
+  const couponDetails = discountResolution.useManualCoupon ? manualCouponDetails : null;
   const threshold = deliverySettings?.freeDeliveryThreshold ?? 500;
-  // Free delivery is judged on what the customer pays for the goods, after the coupon.
+  // Free delivery is judged on what the customer pays for the goods, after the discount.
   const isFreeThreshold = deliverySettings?.isFreeDeliveryEnabled !== false && (subtotal - roundedCoupon) >= threshold;
   const isCouponFree = couponDetails?.discountType === 'freeDelivery';
   const feeActive = deliverySettings?.isDeliveryFeeActive !== false;
@@ -126,6 +137,12 @@ async function calculateSummary(cart, customSettings) {
       subtotal,
       productDiscount,
       couponDiscount: roundedCoupon,
+      manualCouponDiscount: discountResolution.useManualCoupon ? roundedCoupon : 0,
+      autoOfferDiscount: discountResolution.appliedAutoOffer ? roundedCoupon : 0,
+      autoOffer: discountResolution.appliedAutoOffer,
+      replacedCouponCode: discountResolution.replacedCouponCode,
+      eligibleCheckoutOffers: discountResolution.paymentSpecificOffers,
+      nextOfferNudge: discountResolution.nextOfferNudge,
       deliveryCharge,
       freeDeliveryThreshold: threshold,
       isFreeDelivery,
@@ -169,7 +186,7 @@ async function calculateSummary(cart, customSettings) {
   };
 }
 
-async function getCart(userId) {
+async function getCart(userId, { paymentMode = 'any', phone = null } = {}) {
   let cart = await Cart.findOne({ user: userId })
     .populate('items.product')
     .populate('coupon');
@@ -180,14 +197,14 @@ async function getCart(userId) {
 
   if (cart.coupon) {
     try {
-      await couponService.assertCouponEligible(cart.coupon, { userId, checkMinOrder: false });
+      await couponService.assertCouponEligible(cart.coupon, { userId, phone, checkMinOrder: false });
     } catch {
       cart.coupon = null;
       await cart.save().catch(() => {});
     }
   }
 
-  return await calculateSummary(cart);
+  return await calculateSummary(cart, undefined, { paymentMode });
 }
 
 async function addItem(userId, { productId, quantity = 1, variant = {} }) {
@@ -244,7 +261,7 @@ async function addItem(userId, { productId, quantity = 1, variant = {} }) {
   return getCart(userId);
 }
 
-async function updateItem(userId, { itemId, quantity }) {
+async function updateItem(userId, { itemId, quantity, paymentMode = 'any', phone = null }) {
   const cart = await Cart.findOne({ user: userId });
   if (!cart) throw new ApiError(404, 'Cart not found');
 
@@ -273,16 +290,16 @@ async function updateItem(userId, { itemId, quantity }) {
   }
 
   await cart.save();
-  return getCart(userId);
+  return getCart(userId, { paymentMode, phone });
 }
 
-async function removeItem(userId, itemId) {
+async function removeItem(userId, itemId, { paymentMode = 'any', phone = null } = {}) {
   const cart = await Cart.findOne({ user: userId });
   if (!cart) throw new ApiError(404, 'Cart not found');
 
   cart.items = cart.items.filter((item) => item._id.toString() !== itemId);
   await cart.save();
-  return getCart(userId);
+  return getCart(userId, { paymentMode, phone });
 }
 
 async function clearCart(userId) {
@@ -295,7 +312,7 @@ async function clearCart(userId) {
   return getCart(userId);
 }
 
-async function applyCoupon(userId, { code, phone = null }) {
+async function applyCoupon(userId, { code, phone = null, paymentMode = 'any' }) {
   if (!code) throw new ApiError(400, 'Coupon code is required');
 
   const coupon = await Coupon.findOne({ code: code.toUpperCase().trim(), isActive: true });
@@ -315,16 +332,16 @@ async function applyCoupon(userId, { code, phone = null }) {
   cart.coupon = coupon._id;
   await cart.save();
 
-  return getCart(userId);
+  return getCart(userId, { paymentMode, phone });
 }
 
-async function removeCoupon(userId) {
+async function removeCoupon(userId, { paymentMode = 'any', phone = null } = {}) {
   const cart = await Cart.findOne({ user: userId });
   if (cart) {
     cart.coupon = null;
     await cart.save();
   }
-  return getCart(userId);
+  return getCart(userId, { paymentMode, phone });
 }
 
 module.exports = {

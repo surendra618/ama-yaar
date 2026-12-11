@@ -27,6 +27,7 @@ import Loader from '../../../components/Loader';
 import AuthPopupModal from '../../../components/AuthPopupModal';
 import { getMediaUrl, getFallbackForName } from '../../../utils/mediaUrl';
 import { isCreatorPromoCode, setCreatorPromoActive } from '../../creators/creatorPromo';
+import { getCouponChipState } from '../../coupons/publicCoupons';
 
 export default function CartPage() {
   const navigate = useNavigate();
@@ -310,8 +311,60 @@ export default function CartPage() {
             {/* Coupon Box */}
             <div className="rounded-xl border border-neutral-200/60 bg-white p-5 shadow-sm space-y-3">
               <h3 className="text-xs font-black uppercase tracking-wider text-black flex items-center gap-2">
-                <Tag className="h-4 w-4 text-black" /> Apply Discount Coupon
+                <Tag className="h-4 w-4 text-black" /> Apply Discount Coupon &amp; Offers
               </h3>
+
+              {summary.autoOffer && (
+                <div className="flex items-center justify-between rounded-lg bg-emerald-50/80 p-3 border border-emerald-200/80">
+                  <div className="flex items-center gap-2">
+                    <Check className="h-4 w-4 text-emerald-600 shrink-0" />
+                    <div>
+                      <span className="text-xs font-black text-emerald-900 uppercase tracking-wide">
+                        {summary.autoOffer.title} ({summary.autoOffer.code}) Auto Applied
+                      </span>
+                      <p className="text-[10px] text-emerald-700 font-medium">
+                        {summary.autoOffer.subtitle} &bull; Saved ₹{summary.autoOffer.discountAmount?.toLocaleString('en-IN')}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {summary.replacedCouponCode && (
+                <div className="flex items-center justify-between gap-2 rounded-lg bg-sky-50 border border-sky-200 px-3 py-2 text-[11px] font-medium text-sky-900">
+                  <span>
+                    <strong>{summary.autoOffer?.title || 'Auto offer'}</strong> gives a bigger discount, so it replaced coupon <strong>{summary.replacedCouponCode}</strong>.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => dispatch(removeCoupon())}
+                    className="shrink-0 text-[10px] font-black uppercase text-sky-700 hover:underline cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                </div>
+              )}
+
+              {!summary.autoOffer && Array.isArray(summary.eligibleCheckoutOffers) && summary.eligibleCheckoutOffers.length > 0 && (
+                <div className="rounded-lg bg-emerald-50/70 p-3 border border-emerald-200/70 space-y-1">
+                  <p className="text-[10px] font-black uppercase tracking-wider text-emerald-800">
+                    Eligible Offers at Checkout
+                  </p>
+                  {summary.eligibleCheckoutOffers.map((offer) => (
+                    <p key={offer._id || offer.code} className="text-[11px] font-semibold text-emerald-900">
+                      • <strong>{offer.title}</strong> ({offer.subtitle}) — auto-applies when you pick{' '}
+                      <strong>{offer.paymentMode === 'cod' ? 'Cash on Delivery' : 'Prepaid / Online'}</strong>
+                    </p>
+                  ))}
+                </div>
+              )}
+
+              {!summary.autoOffer && summary.nextOfferNudge && (
+                <div className="rounded-lg bg-amber-50 border border-amber-200/80 px-3 py-2 text-[11px] font-semibold text-amber-900">
+                  Add <strong>₹{summary.nextOfferNudge.amountNeeded?.toLocaleString('en-IN')}</strong> more to unlock{' '}
+                  <strong>{summary.nextOfferNudge.title}</strong> ({summary.nextOfferNudge.subtitle})
+                </div>
+              )}
 
               {coupon ? (
                 <div className="flex items-center justify-between rounded-lg bg-emerald-50/80 p-3 border border-emerald-200/80">
@@ -367,25 +420,41 @@ export default function CartPage() {
                     Available Offers
                   </span>
                   <div className="space-y-2">
-                    {availableCoupons.slice(0, 2).map((c) => (
-                      <div
-                        key={c._id}
-                        onClick={() => handleQuickApply(c.code)}
-                        className="flex items-center justify-between p-2.5 rounded-lg bg-neutral-50 hover:bg-neutral-100 border border-neutral-200/60 cursor-pointer transition"
-                      >
-                        <div>
-                          <span className="text-xs font-black text-black uppercase tracking-wide">{c.code}</span>
-                          <p className="text-[10px] text-neutral-500 font-medium">
-                            {c.discountType === 'percentage'
-                              ? `${c.discountValue}% OFF (Max ₹${c.maxDiscount})`
-                              : c.discountType === 'freeDelivery'
-                              ? 'Free Delivery'
-                              : `Flat ₹${c.discountValue} OFF`}
-                          </p>
+                    {availableCoupons.slice(0, 2).map((c) => {
+                      const chip = getCouponChipState(c, summary);
+                      return (
+                        <div
+                          key={c._id}
+                          onClick={() => {
+                            if (!chip.disabled && !actionLoading) handleQuickApply(c.code);
+                          }}
+                          title={chip.disabled ? chip.reason : undefined}
+                          className={`flex items-center justify-between p-2.5 rounded-lg border transition ${
+                            chip.disabled
+                              ? 'bg-neutral-100 border-neutral-200 opacity-60 cursor-not-allowed'
+                              : 'bg-neutral-50 hover:bg-neutral-100 border-neutral-200/60 cursor-pointer'
+                          }`}
+                        >
+                          <div>
+                            <span className={`text-xs font-black uppercase tracking-wide ${chip.disabled ? 'text-neutral-400 line-through' : 'text-black'}`}>
+                              {c.code}
+                            </span>
+                            <p className="text-[10px] text-neutral-500 font-medium">
+                              {chip.disabled
+                                ? chip.reason
+                                : c.discountType === 'percentage'
+                                ? `${c.discountValue}% OFF${c.maxDiscount > 0 ? ` (Max ₹${c.maxDiscount})` : ''}`
+                                : c.discountType === 'freeDelivery'
+                                ? 'Free Delivery'
+                                : `Flat ₹${c.discountValue} OFF`}
+                            </p>
+                          </div>
+                          <span className={`text-[10px] font-black uppercase tracking-wider shrink-0 ml-2 ${chip.disabled ? 'text-neutral-400' : 'text-black border-b border-black'}`}>
+                            {chip.disabled ? chip.badge.toUpperCase() : 'APPLY'}
+                          </span>
                         </div>
-                        <span className="text-[10px] font-black text-black uppercase tracking-wider border-b border-black">APPLY</span>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -405,7 +474,14 @@ export default function CartPage() {
 
                 {summary.couponDiscount > 0 && (
                   <div className="flex justify-between text-emerald-600 font-extrabold">
-                    <span>Discount on Selling Price</span>
+                    <span>
+                      Discount on Selling Price
+                      {summary.autoOffer?.code
+                        ? ` (${summary.autoOffer.code} · Auto Applied)`
+                        : coupon?.code
+                        ? ` (${coupon.code})`
+                        : ''}
+                    </span>
                     <span>-₹{summary.couponDiscount?.toLocaleString('en-IN')}</span>
                   </div>
                 )}
