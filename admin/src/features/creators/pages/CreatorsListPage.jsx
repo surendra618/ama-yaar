@@ -945,7 +945,7 @@ export default function CreatorsListPage() {
       {/* Creator Detail / Review Modal */}
       {selectedCreator && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="max-w-xl w-full max-h-[90vh] overflow-y-auto rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl space-y-5">
+          <div className="creator-settings-scroll max-w-xl w-full max-h-[90vh] overflow-y-auto rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl space-y-5">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <h3 className="text-base font-bold text-slate-900">Creator Application &amp; Settings</h3>

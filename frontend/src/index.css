@@ -156,6 +156,20 @@ body,
   font-family: 'Red Hat Text', 'Red Hat Display', sans-serif !important;
 }
 
+.about-page :is(h1, h2, h3, h4, h5, h6) {
+  font-family: 'Red Hat Display', 'Red Hat Text', sans-serif !important;
+  font-weight: 600 !important;
+  font-style: normal !important;
+  letter-spacing: -0.025em;
+  text-transform: none !important;
+}
+
+.about-page p {
+  font-family: 'Red Hat Text', 'Red Hat Display', sans-serif !important;
+  font-style: normal !important;
+  line-height: 1.65;
+}
+
 /* Marquee ticker scroll animation */
 @keyframes marquee-scroll {
   0%   { transform: translateX(0); }

@@ -105,7 +105,7 @@ export default function AboutPage() {
   const activeFit = FIT_SHOWCASE[activeFitIndex] || FIT_SHOWCASE[0];
 
   return (
-    <div className="min-h-screen bg-white text-slate-900 select-none">
+    <div className="about-page min-h-screen bg-white text-slate-900 select-none">
       {/* 1. Hero Header Banner */}
       <section className="relative overflow-hidden bg-neutral-950 py-16 sm:py-20 lg:py-24 text-white border-b border-neutral-800">
         {/* Background Visual Enhancements */}
@@ -113,7 +113,7 @@ export default function AboutPage() {
         <div className="pointer-events-none absolute bottom-0 left-0 right-0 h-24 bg-gradient-to-t from-neutral-950 to-transparent z-10" />
 
 
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 text-center relative z-20">
+        <div className="relative z-20 mx-auto w-full max-w-7xl px-4 text-center sm:px-6 lg:px-8">
           {/* Top Tag (Only Text) */}
           <div className="inline-flex items-center gap-2 text-[10px] sm:text-xs font-black uppercase tracking-[0.25em] text-amber-400 mb-4">
             <Sparkles className="h-3.5 w-3.5 text-amber-400" />
@@ -121,10 +121,10 @@ export default function AboutPage() {
           </div>
 
           {/* Main Hero Headline */}
-          <h1 className="text-4xl sm:text-6xl lg:text-7xl xl:text-8xl font-black uppercase tracking-tight text-white leading-[1.05]">
-            STYLE KA LAFDA?{' '}
+          <h1 className="mx-auto max-w-5xl text-4xl font-black leading-[1.05] tracking-tight text-white sm:text-5xl md:text-6xl xl:text-7xl">
+            Style ka Lafda?{' '}
             <span className="font-black text-amber-400 block sm:inline mt-1 sm:mt-0">
-              WE GOT YOU.
+              We got you.
             </span>
           </h1>
 
@@ -137,7 +137,7 @@ export default function AboutPage() {
           </p>
 
           {/* 4 Circular Streetwear Design Cards */}
-          <div className="mt-10 grid grid-cols-2 sm:grid-cols-4 gap-6 sm:gap-8 max-w-4xl mx-auto">
+          <div className="mx-auto mt-10 grid w-full max-w-5xl grid-cols-2 justify-items-center gap-x-4 gap-y-8 sm:gap-x-8 lg:grid-cols-4">
             {[
               {
                 title: 'Heavyweight Tee',
@@ -209,10 +209,10 @@ export default function AboutPage() {
               <span className="text-xs font-black uppercase tracking-[0.25em] text-neutral-500 block mb-2">
                 OUR CULTURE &amp; MISSION
               </span>
-              <h2 className="text-3xl sm:text-5xl font-black text-slate-900 tracking-tight leading-tight uppercase italic">
-                WE DON'T FOLLOW TRENDS. <br />
+              <h2 className="text-3xl sm:text-5xl font-black text-slate-900 tracking-tight leading-tight">
+                We don't follow trends. <br />
                 <span className="text-amber-500 font-black inline-block leading-none mt-1.5">
-                  WE CREATE CULTURE.
+                  We create culture.
                 </span>
               </h2>
             </div>
@@ -278,10 +278,10 @@ export default function AboutPage() {
                 <span className="text-xs font-black uppercase tracking-[0.25em] text-neutral-500 block mb-2">
                   CRAFTED WITHOUT COMPROMISE
                 </span>
-                <h2 className="text-3xl sm:text-5xl font-black text-slate-900 tracking-tight leading-tight uppercase italic">
-                  HEAVYWEIGHT DRAPE. <br />
+                <h2 className="text-3xl sm:text-5xl font-black text-slate-900 tracking-tight leading-tight">
+                  Heavyweight drape. <br />
                   <span className="text-amber-500 font-black block">
-                    ZERO COLLAR DEFORMATION.
+                    Zero collar deformation.
                   </span>
                 </h2>
               </div>
@@ -340,8 +340,8 @@ export default function AboutPage() {
               <span className="text-xs font-black uppercase tracking-[0.25em] text-neutral-500 block mb-1">
                 INTERACTIVE LOOKBOOK &amp; SILHOUETTES
               </span>
-              <h2 className="text-2xl sm:text-4xl font-black text-slate-900 tracking-tight uppercase italic">
-                ENGINEERED FOR <span className="text-amber-500">URBAN PRESENCE</span>
+              <h2 className="text-2xl sm:text-4xl font-black text-slate-900 tracking-tight">
+                Engineered for <span className="text-amber-500">urban presence</span>
               </h2>
             </div>
 
@@ -449,12 +449,12 @@ export default function AboutPage() {
 
       {/* 5. Craftsmanship Timeline & Steps */}
       <section className="py-16 sm:py-20 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="text-center max-w-xl mx-auto mb-14">
+        <div className="text-left max-w-7xl mx-auto mb-14">
           <span className="text-xs font-black uppercase tracking-[0.25em] text-neutral-500">
             BEHIND THE DROPS
           </span>
-          <h2 className="text-2xl sm:text-4xl font-black text-slate-900 tracking-tight mt-1 uppercase italic">
-            OUR CRAFTSMANSHIP PROCESS
+          <h2 className="text-2xl sm:text-4xl font-black text-slate-900 tracking-tight mt-1">
+            Our craftsmanship process
           </h2>
         </div>
 
@@ -487,12 +487,12 @@ export default function AboutPage() {
       {/* 6. Core Brand Pillars Grid */}
       <section className="bg-neutral-50 py-16 sm:py-20 border-t border-b border-neutral-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="text-center max-w-xl mx-auto mb-12">
+          <div className="text-left max-w-7xl mx-auto mb-12">
             <span className="text-xs font-black uppercase tracking-[0.25em] text-neutral-500">
               WHAT DRIVES US
             </span>
-            <h2 className="text-2xl sm:text-4xl font-black text-slate-900 tracking-tight mt-1 uppercase italic">
-              THE AMA YAAR PROMISE
+            <h2 className="text-2xl sm:text-4xl font-black text-slate-900 tracking-tight mt-1">
+              The AMA YAAR promise
             </h2>
           </div>
 
@@ -542,12 +542,12 @@ export default function AboutPage() {
 
       {/* 7. Creative Squad / Team Section */}
       <section className="py-16 sm:py-20 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="text-center max-w-xl mx-auto mb-14">
+        <div className="text-left max-w-7xl mx-auto mb-14">
           <span className="text-xs font-black uppercase tracking-[0.25em] text-neutral-500">
             MEET THE CREATORS
           </span>
-          <h2 className="text-2xl sm:text-4xl font-black text-slate-900 tracking-tight mt-1 uppercase italic">
-            THE AMA YAAR SQUAD
+          <h2 className="text-2xl sm:text-4xl font-black text-slate-900 tracking-tight mt-1">
+            The AMA YAAR squad
           </h2>
         </div>
 
@@ -586,19 +586,19 @@ export default function AboutPage() {
       <section className="py-16 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center bg-white">
         <div className="grid grid-cols-2 md:grid-cols-4 gap-8 divide-x divide-slate-200 py-6">
           <div>
-            <p className="text-3xl sm:text-5xl font-black text-black italic">150+</p>
+            <p className="text-3xl sm:text-5xl font-semibold text-black">150+</p>
             <p className="text-[11px] font-bold text-slate-500 mt-1 uppercase tracking-widest">Unique Drops</p>
           </div>
           <div>
-            <p className="text-3xl sm:text-5xl font-black text-black italic">50K+</p>
+            <p className="text-3xl sm:text-5xl font-semibold text-black">50K+</p>
             <p className="text-[11px] font-bold text-slate-500 mt-1 uppercase tracking-widest">Satisfied Yaars</p>
           </div>
           <div>
-            <p className="text-3xl sm:text-5xl font-black text-black italic">4.9★</p>
+            <p className="text-3xl sm:text-5xl font-semibold text-black">4.9★</p>
             <p className="text-[11px] font-bold text-slate-500 mt-1 uppercase tracking-widest">Average Rating</p>
           </div>
           <div>
-            <p className="text-3xl sm:text-5xl font-black text-black italic">100%</p>
+            <p className="text-3xl sm:text-5xl font-semibold text-black">100%</p>
             <p className="text-[11px] font-bold text-slate-500 mt-1 uppercase tracking-widest">Original Cotton</p>
           </div>
         </div>
@@ -610,8 +610,8 @@ export default function AboutPage() {
           <span className="inline-flex items-center gap-2 text-xs font-black uppercase tracking-[0.2em] text-[#facc15]">
             <Sparkles className="h-4 w-4" /> READY TO UPGRADE YOUR WARDROBE?
           </span>
-          <h2 className="text-3xl sm:text-5xl font-black text-white uppercase italic tracking-tight">
-            JOIN THE YAAR SQUAD
+          <h2 className="text-3xl sm:text-5xl font-black text-white tracking-tight">
+            Join the Yaar Squad
           </h2>
           <p className="text-xs sm:text-sm text-neutral-400 font-medium max-w-lg mx-auto">
             Experience 240+ GSM boxy fits, vintage acid washes, and fast 24-hour dispatch across India.

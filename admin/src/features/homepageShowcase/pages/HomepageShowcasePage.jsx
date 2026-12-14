@@ -36,6 +36,13 @@ import api from '../../../lib/axios';
 import { uploadMedia } from '../../../lib/uploadMedia';
 import { getMediaUrl } from '../../../utils/mediaUrl';
 
+const formatHappyCustomersHeading = (prefix, highlight) => {
+  const first = String(prefix || 'OUR HAPPY CUSTOMERS').trim();
+  const second = String(highlight || 'CUSTOMERS').trim();
+  if (!second || first.toLowerCase().endsWith(second.toLowerCase())) return first;
+  return `${first} ${second}`;
+};
+
 function InstagramIcon({ className = 'h-4 w-4' }) {
   return (
     <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -1819,13 +1826,7 @@ export default function HomepageShowcasePage() {
                       )}
                     </div>
                     <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-neutral-900 uppercase">
-                      {happyCustomersData.headingPrefix || 'OUR HAPPY'}{' '}
-                      <span
-                        className="font-serif italic font-normal lowercase tracking-normal text-3xl sm:text-4xl text-neutral-800"
-                        style={{ fontFamily: 'Playfair Display, Georgia, serif' }}
-                      >
-                        {happyCustomersData.headingHighlight || 'Customers'}
-                      </span>
+                      {formatHappyCustomersHeading(happyCustomersData.headingPrefix, happyCustomersData.headingHighlight)}
                     </h2>
                     {happyCustomersData.subtitle && (
                       <p className="mt-1 text-xs text-neutral-500 max-w-xl">

@@ -274,7 +274,7 @@ export default function BlogPage() {
                   </span>
                 </div>
 
-                <h2 className="text-2xl sm:text-3xl lg:text-4xl font-black uppercase italic text-black tracking-tight leading-tight group-hover:text-[#e11d48] transition-colors duration-200">
+                <h2 className="font-redhat text-2xl sm:text-3xl lg:text-4xl font-semibold uppercase not-italic text-black tracking-tight leading-tight group-hover:text-[#e11d48] transition-colors duration-200">
                   {featuredArticle.title}
                 </h2>
 
@@ -303,7 +303,7 @@ export default function BlogPage() {
                 </div>
 
                 {/* Designer Quote Box */}
-                <div className="p-3.5 bg-neutral-50 border-l-4 border-black text-xs text-neutral-800 italic font-medium">
+                <div className="p-3.5 bg-neutral-50 border-l-4 border-black text-xs text-neutral-800 font-redhat font-semibold not-italic">
                   "Our 240+ GSM oversized tees were custom engineered to bridge the gap between heavy skater utility and effortless everyday casual luxury."
                 </div>
               </div>
@@ -369,7 +369,7 @@ export default function BlogPage() {
       {/* 4. Articles Grid Section */}
       <section className="mx-auto max-w-[1480px] px-4 sm:px-6 lg:px-12 py-12 sm:py-16">
         <div className="flex items-center justify-between mb-8 pb-4 border-b border-neutral-200">
-          <h2 className="text-xl sm:text-2xl font-black uppercase tracking-tight text-slate-900 italic">
+          <h2 className="font-redhat text-xl sm:text-2xl font-semibold uppercase tracking-tight text-slate-900 not-italic">
             LATEST JOURNAL ARTICLES <span className="text-neutral-400 text-sm font-normal">({filteredArticles.length})</span>
           </h2>
         </div>
@@ -449,7 +449,7 @@ export default function BlogPage() {
         <div className="mx-auto max-w-[1480px] px-4 sm:px-6 lg:px-12 relative z-10">
           {/* Section Header */}
           <div className="text-center max-w-3xl mx-auto mb-14">
-            <h2 className="text-3xl sm:text-5xl font-black uppercase italic tracking-tight text-white">
+            <h2 className="font-redhat text-3xl sm:text-5xl font-semibold uppercase not-italic tracking-tight text-white">
               STREETWEAR ANATOMY &amp; SPECIFICATIONS
             </h2>
             <p className="mt-3 text-xs sm:text-sm text-neutral-400 font-medium leading-relaxed">
@@ -468,7 +468,7 @@ export default function BlogPage() {
                   </span>
                   <ShieldCheck className="h-5 w-5 text-white group-hover:scale-110 transition duration-300" />
                 </div>
-                <h3 className="text-lg font-black uppercase italic text-white transition">
+                <h3 className="font-redhat text-lg font-semibold uppercase not-italic text-white transition">
                   240+ GSM Heavy Cotton
                 </h3>
                 <p className="mt-2 text-xs text-neutral-400 leading-relaxed font-medium">
@@ -491,7 +491,7 @@ export default function BlogPage() {
                   </span>
                   <Maximize2 className="h-5 w-5 text-white group-hover:scale-110 transition duration-300" />
                 </div>
-                <h3 className="text-lg font-black uppercase italic text-white transition">
+                <h3 className="font-redhat text-lg font-semibold uppercase not-italic text-white transition">
                   Boxy Drop Shoulder
                 </h3>
                 <p className="mt-2 text-xs text-neutral-400 leading-relaxed font-medium">
@@ -514,7 +514,7 @@ export default function BlogPage() {
                   </span>
                   <Zap className="h-5 w-5 text-white group-hover:scale-110 transition duration-300" />
                 </div>
-                <h3 className="text-lg font-black uppercase italic text-white transition">
+                <h3 className="font-redhat text-lg font-semibold uppercase not-italic text-white transition">
                   Zero Shrinkage Guarantee
                 </h3>
                 <p className="mt-2 text-xs text-neutral-400 leading-relaxed font-medium">
@@ -537,7 +537,7 @@ export default function BlogPage() {
                   </span>
                   <Palette className="h-5 w-5 text-white group-hover:scale-110 transition duration-300" />
                 </div>
-                <h3 className="text-lg font-black uppercase italic text-white transition">
+                <h3 className="font-redhat text-lg font-semibold uppercase not-italic text-white transition">
                   Crack-Resistant Pigments
                 </h3>
                 <p className="mt-2 text-xs text-neutral-400 leading-relaxed font-medium">
@@ -577,7 +577,7 @@ export default function BlogPage() {
       {/* 6. Trending Lookbook Banners Grid */}
       <section className="mx-auto max-w-[1480px] px-4 sm:px-6 lg:px-12 py-14 sm:py-16">
         <div className="flex items-center justify-between mb-8 pb-4 border-b border-neutral-200">
-          <h2 className="text-xl sm:text-2xl font-black uppercase tracking-tight text-slate-900 italic flex items-center gap-2">
+          <h2 className="font-redhat text-xl sm:text-2xl font-semibold uppercase tracking-tight text-slate-900 not-italic flex items-center gap-2">
             <Layers className="h-5 w-5 text-black" />
             SPOTLIGHT LOOKBOOKS &amp; DROPS
           </h2>
@@ -598,7 +598,7 @@ export default function BlogPage() {
               <span className="bg-[#e11d48] text-white px-2.5 py-0.5 text-[10px] font-black uppercase tracking-widest inline-block mb-2">
                 NEW DROP
               </span>
-              <h3 className="text-xl font-black uppercase italic text-white group-hover:text-[#e11d48] transition">
+              <h3 className="font-redhat text-xl font-semibold uppercase not-italic text-white group-hover:text-[#e11d48] transition">
                 SUMMER HEAVYWEIGHT DROP
               </h3>
               <p className="text-xs text-neutral-300 mt-1 font-medium">240 GSM preshrunk oversized fits built for raw daily presence.</p>
@@ -619,7 +619,7 @@ export default function BlogPage() {
               <span className="bg-white text-black px-2.5 py-0.5 text-[10px] font-black uppercase tracking-widest inline-block mb-2">
                 HANDCRAFTED
               </span>
-              <h3 className="text-xl font-black uppercase italic text-white group-hover:text-[#e11d48] transition">
+              <h3 className="font-redhat text-xl font-semibold uppercase not-italic text-white group-hover:text-[#e11d48] transition">
                 VIRAL ACID WASH SERIES
               </h3>
               <p className="text-xs text-neutral-300 mt-1 font-medium">Distressed vintage washed tops paired with utility 6-pocket cargos.</p>
@@ -640,7 +640,7 @@ export default function BlogPage() {
               <span className="bg-[#e11d48] text-white px-2.5 py-0.5 text-[10px] font-black uppercase tracking-widest inline-block mb-2">
                 ART LAB
               </span>
-              <h3 className="text-xl font-black uppercase italic text-white group-hover:text-[#e11d48] transition">
+              <h3 className="font-redhat text-xl font-semibold uppercase not-italic text-white group-hover:text-[#e11d48] transition">
                 CYBER ANIME BACK-PRINTS
               </h3>
               <p className="text-xs text-neutral-300 mt-1 font-medium">Original screen-printed back artwork on heavy boxy silhouettes.</p>
@@ -655,7 +655,7 @@ export default function BlogPage() {
           <span className="inline-flex items-center justify-center h-12 w-12 bg-neutral-900 text-white border border-neutral-800 rounded-md mb-4">
             <Flame className="h-6 w-6" />
           </span>
-          <h2 className="text-2xl sm:text-4xl font-black text-white uppercase italic tracking-tight">STAY AHEAD OF THE DROPS</h2>
+          <h2 className="font-redhat text-2xl sm:text-4xl font-semibold text-white uppercase not-italic tracking-tight">STAY AHEAD OF THE DROPS</h2>
           <p className="mt-3 text-xs sm:text-sm text-neutral-400 font-medium max-w-md mx-auto leading-relaxed">
             Subscribe to our journal newsletter for exclusive lookbooks, fabric breakdowns, early drop access, and flat 50% discount codes.
           </p>

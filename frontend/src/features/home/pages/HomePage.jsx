@@ -118,6 +118,13 @@ const PLACEHOLDER_IMAGES = [
   "https://images.unsplash.com/photo-1618354691373-d851c5c3a990?w=600&q=80",
 ];
 
+const formatHappyCustomersHeading = (prefix, highlight) => {
+  const first = String(prefix || 'OUR HAPPY CUSTOMERS').trim();
+  const second = String(highlight || 'CUSTOMERS').trim();
+  if (!second || first.toLowerCase().endsWith(second.toLowerCase())) return first;
+  return `${first} ${second}`;
+};
+
 const REEL_ITEMS = [
   {
     id: 1,
@@ -1606,14 +1613,9 @@ export default function HomePage() {
               data-aos-duration="600"
               className="mb-4 flex items-center justify-between gap-4"
             >
-              <div className="flex items-center gap-2.5 sm:gap-3 flex-wrap">
-                <h2 className="text-xl sm:text-2xl lg:text-[28px] font-black uppercase tracking-tight text-black font-sans leading-none">
-                  {happyCustomers?.headingPrefix || "OUR HAPPY"}
-                </h2>
-                <span className="font-script italic text-2xl sm:text-3xl lg:text-[34px] font-normal text-black leading-none">
-                  {happyCustomers?.headingHighlight || "Customers"}
-                </span>
-              </div>
+              <h2 className="text-xl sm:text-2xl lg:text-[28px] font-black uppercase tracking-tight text-black font-sans leading-none">
+                {formatHappyCustomersHeading(happyCustomers?.headingPrefix, happyCustomers?.headingHighlight)}
+              </h2>
               <div className="flex items-center gap-2.5 text-black shrink-0">
                 <button
                   onClick={() => {
@@ -1814,6 +1816,4 @@ export default function HomePage() {
     </div>
   );
 }
-
-
 
