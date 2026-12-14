@@ -24,7 +24,6 @@ import TermsPage from '../features/legal/pages/TermsPage';
 import PrivacyPolicyPage from '../features/legal/pages/PrivacyPolicyPage';
 import AboutPage from '../pages/AboutPage';
 import ContactPage from '../pages/ContactPage';
-import CareersPage from '../pages/CareersPage';
 import BlogPage from '../pages/BlogPage';
 import TrackOrderPage from '../features/orders/pages/TrackOrderPage';
 import CreatorLandingPage from '../features/creators/pages/CreatorLandingPage';
@@ -51,7 +50,7 @@ export const router = createBrowserRouter([
       { path: '/customer-support', element: <ContactPage /> },
       { path: '/support', element: <ContactPage /> },
       { path: '/help', element: <ContactPage /> },
-      { path: '/careers', element: <CareersPage /> },
+      { path: '/careers', element: <Navigate to="/" replace /> },
       { path: '/blog', element: <BlogPage /> },
       { path: '/blogs', element: <BlogPage /> },
       { path: '/stories', element: <BlogPage /> },

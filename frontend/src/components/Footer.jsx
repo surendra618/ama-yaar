@@ -258,11 +258,6 @@ export default function Footer() {
                   </Link>
                 </li>
                 <li>
-                  <Link to="/careers" className="hover:text-black transition">
-                    Careers
-                  </Link>
-                </li>
-                <li>
                   <Link to="/blog" className="hover:text-black transition">
                     AMA YAAR Blog
                   </Link>
