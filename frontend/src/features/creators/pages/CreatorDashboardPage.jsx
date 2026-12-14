@@ -616,8 +616,13 @@ export default function CreatorDashboardPage() {
                 <p className="text-2xl font-black text-white mt-1">₹{stats.sales?.toLocaleString('en-IN')}</p>
               </div>
               <div className="rounded-2xl border border-neutral-800 bg-neutral-900/40 p-5">
-                <span className="text-[10px] font-black uppercase tracking-widest text-neutral-500 block">Conversion Rate</span>
-                <p className="text-2xl font-black text-white mt-1">{stats.conversionRate}</p>
+                <span className="text-[10px] font-black uppercase tracking-widest text-neutral-500 block">Referral Link Conversion</span>
+                <p className="text-2xl font-black text-white mt-1">{stats.conversionRate || '—'}</p>
+                <p className="text-[10px] text-neutral-500 mt-2">
+                  {stats.clicks > 0
+                    ? `${stats.linkOrders || 0} link orders from ${stats.clicks} tracked clicks. Coupon orders are counted separately.`
+                    : 'No tracked link clicks yet. Coupon orders are counted separately.'}
+                </p>
               </div>
             </div>
 
@@ -642,7 +647,8 @@ export default function CreatorDashboardPage() {
                   <span className="text-[9px] font-bold uppercase px-2 py-0.5 rounded-full bg-neutral-800 text-neutral-300">Held</span>
                 </div>
                 <p className="text-2xl font-black text-neutral-200 mt-1">₹{(wallet.pending || 0).toLocaleString('en-IN')}</p>
-                <p className="text-[10px] text-neutral-500 mt-1">Held until the order is delivered and the return window ends</p>
+                <p className="text-[10px] text-neutral-500 mt-1">Held until delivery and the return window ends. Then it moves to Available Wallet.</p>
+                <p className="text-[10px] text-neutral-500 mt-1">When available balance reaches ₹{minPayoutAmount.toLocaleString('en-IN')}, add bank/UPI details in Payout Settings and request payment. The request is sent to the admin for processing.</p>
               </div>
 
               <div className="rounded-2xl border border-neutral-800 bg-neutral-900/40 p-5">

@@ -402,15 +402,19 @@ async function getCreatorDashboard(userId) {
     .sort({ createdAt: -1 })
     .lean();
 
-  // Conversion counts only orders that came through the link; coupon orders have no click behind them.
+  // Use the click ledger as a fallback so stale creator counters do not hide conversions.
+  const trackedClicks = await CreatorClick.countDocuments({ creator: current._id });
+  const clickCount = Math.max(Number(current.metrics?.clicks) || 0, trackedClicks);
+
+  // Coupon-attributed orders stay separate because coupon redemption does not identify a link click.
   const linkOrders = await CommissionTransaction.countDocuments({
     creator: current._id,
     attributionType: 'link',
     status: { $ne: 'reversed' },
   });
-  const conversionRate = current.metrics.clicks > 0
-    ? Math.min(100, (linkOrders / current.metrics.clicks) * 100).toFixed(1)
-    : '0.0';
+  const conversionRate = clickCount > 0
+    ? Math.min(100, (linkOrders / clickCount) * 100).toFixed(1)
+    : null;
 
   // Fetch admin-pinned featured products for this creator (if any)
   let featuredProducts = [];
@@ -439,11 +443,12 @@ async function getCreatorDashboard(userId) {
     creator: current,
     couponStatus,
     stats: {
-      clicks: current.metrics.clicks || 0,
+      clicks: clickCount,
       orders: current.metrics.orders || 0,
       sales: current.metrics.sales || 0,
       commissionsEarned: current.metrics.commissionsEarned || 0,
-      conversionRate: `${conversionRate}%`,
+      conversionRate: conversionRate === null ? null : `${conversionRate}%`,
+      linkOrders,
       couponsApplied,
     },
     wallet: current.wallet,
@@ -1736,14 +1741,22 @@ async function attributeOrderCommission({ order, creatorCode, couponCode }) {
     let attributionType = 'coupon';
     let source = couponCode;
 
-    // The coupon the shopper typed is the clearest signal, so it wins over an older link click.
-    if (couponCode) {
-      creator = await findApprovedCreator({ couponCode: String(couponCode).toUpperCase().trim() });
-    }
-    if (!creator && creatorCode) {
-      creator = await findApprovedCreator({ creatorCode: String(creatorCode).toUpperCase().trim() });
+    const couponCreator = couponCode
+      ? await findApprovedCreator({ couponCode: String(couponCode).toUpperCase().trim() })
+      : null;
+    const linkCreator = creatorCode
+      ? await findApprovedCreator({ creatorCode: String(creatorCode).toUpperCase().trim() })
+      : null;
+
+    // Preserve link conversion when the link and applied coupon belong to the same creator.
+    // A coupon from a different creator remains the stronger attribution signal.
+    if (linkCreator && (!couponCreator || sameId(linkCreator._id, couponCreator._id))) {
+      creator = linkCreator;
       attributionType = 'link';
       source = creatorCode;
+    } else if (couponCreator) {
+      creator = couponCreator;
+      source = couponCode;
     }
 
     if (!creator) return null;

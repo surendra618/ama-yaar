@@ -1,4 +1,6 @@
 const Blog = require('./blog.model');
+const BlogCategory = require('./blogCategory.model');
+const ApiError = require('../../utils/ApiError');
 
 const INITIAL_BLOGS = [
   {
@@ -76,6 +78,47 @@ const getAllBlogs = async () => {
   return Blog.find().sort({ featured: -1, displayOrder: 1, createdAt: -1 });
 };
 
+const normalizeCategoryName = (value) => String(value || '').trim().replace(/\s+/g, ' ');
+const categorySlug = (value) => normalizeCategoryName(value).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+const getCategories = async () => {
+  await seedInitialBlogsIfEmpty();
+  const blogNames = await Blog.distinct('category', { category: { $nin: ['', null] } });
+  const categoryNames = [...new Set(blogNames.map(normalizeCategoryName).filter(Boolean))];
+
+  // Include categories already stored on legacy blog records.
+  const categories = await BlogCategory.find().sort({ name: 1 }).select('name').lean();
+  const names = new Map(categories.map((category) => [category.name.toLowerCase(), category.name]));
+  categoryNames.forEach((name) => names.set(name.toLowerCase(), names.get(name.toLowerCase()) || name));
+  return [...names.values()].sort((a, b) => a.localeCompare(b));
+};
+
+const createCategory = async (value) => {
+  const name = normalizeCategoryName(value);
+  if (!name) {
+    throw new ApiError(400, 'Category name is required.');
+  }
+  if (name.length > 60) {
+    throw new ApiError(400, 'Category name must be 60 characters or fewer.');
+  }
+
+  const slug = categorySlug(name);
+  if (!slug) {
+    throw new ApiError(400, 'Enter a category name with letters or numbers.');
+  }
+  try {
+    return await BlogCategory.create({ name, slug });
+  } catch (error) {
+    if (error.code === 11000) {
+      const duplicate = await BlogCategory.findOne({ slug }).lean();
+      if (duplicate) {
+        throw new ApiError(409, 'This blog category already exists.');
+      }
+    }
+    throw error;
+  }
+};
+
 const getBlogById = async (id) => {
   return Blog.findById(id);
 };
@@ -102,6 +145,8 @@ const deleteBlog = async (id) => {
 module.exports = {
   getActiveBlogs,
   getAllBlogs,
+  getCategories,
+  createCategory,
   getBlogById,
   createBlog,
   updateBlog,

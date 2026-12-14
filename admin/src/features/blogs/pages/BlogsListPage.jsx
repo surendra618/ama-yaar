@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { fetchBlogs, createBlog, deleteBlog, updateBlog } from '../blogsSlice';
 import { uploadMedia } from '../../../lib/uploadMedia';
+import api from '../../../lib/axios';
 import toast from '../../../utils/toast';
 import getMediaUrl from '../../../utils/mediaUrl';
 
@@ -36,6 +37,10 @@ export default function BlogsListPage() {
   const [editingBlogId, setEditingBlogId] = useState(null);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [uploadPercent, setUploadPercent] = useState(0);
+  const [categories, setCategories] = useState(CATEGORY_OPTIONS);
+  const [showNewCategoryInput, setShowNewCategoryInput] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState('');
+  const [categorySaving, setCategorySaving] = useState(false);
 
   const [formData, setFormData] = useState({
     title: '',
@@ -57,7 +62,37 @@ export default function BlogsListPage() {
 
   useEffect(() => {
     dispatch(fetchBlogs());
+    api.get('/blogs/categories')
+      .then(({ data }) => {
+        if (Array.isArray(data?.data)) setCategories(data.data);
+      })
+      .catch(() => {});
   }, [dispatch]);
+
+  const handleCreateCategory = async () => {
+    const name = newCategoryName.trim().replace(/\s+/g, ' ');
+    if (!name) {
+      toast.error('Enter a category name.');
+      return;
+    }
+
+    try {
+      setCategorySaving(true);
+      const { data } = await api.post('/blogs/categories', { name });
+      const createdName = data?.data?.name || name;
+      setCategories((current) => current.some((item) => item.toLowerCase() === createdName.toLowerCase())
+        ? current
+        : [...current, createdName].sort((a, b) => a.localeCompare(b)));
+      setFormData((current) => ({ ...current, category: createdName }));
+      setNewCategoryName('');
+      setShowNewCategoryInput(false);
+      toast.success(`Category "${createdName}" added.`);
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to add category.');
+    } finally {
+      setCategorySaving(false);
+    }
+  };
 
   const handleOpenCreateModal = () => {
     setEditingBlogId(null);
@@ -357,17 +392,48 @@ export default function BlogsListPage() {
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">Category</label>
-                  <select
-                    value={formData.category}
-                    onChange={(e) => setFormData({ ...formData, category: e.target.value })}
-                    className="w-full border border-slate-300 px-3 py-2 text-xs font-medium text-slate-900 bg-white focus:border-indigo-600 focus:outline-none"
-                  >
-                    {CATEGORY_OPTIONS.map((cat) => (
-                      <option key={cat} value={cat}>
-                        {cat}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="flex gap-2">
+                    <select
+                      value={formData.category}
+                      onChange={(e) => setFormData({ ...formData, category: e.target.value })}
+                      className="min-w-0 flex-1 border border-slate-300 px-3 py-2 text-xs font-medium text-slate-900 bg-white focus:border-indigo-600 focus:outline-none"
+                    >
+                      {categories.map((cat) => (
+                        <option key={cat} value={cat}>{cat}</option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => setShowNewCategoryInput((visible) => !visible)}
+                      className="inline-flex shrink-0 items-center gap-1 border border-slate-300 px-2.5 py-2 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
+                    >
+                      <Plus className="h-3.5 w-3.5" /> Add
+                    </button>
+                  </div>
+                  {showNewCategoryInput && (
+                    <div className="mt-2 flex gap-2">
+                      <input
+                        autoFocus
+                        maxLength={60}
+                        value={newCategoryName}
+                        onChange={(e) => setNewCategoryName(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleCreateCategory();
+                          }
+                        }}
+                        placeholder="New category name"
+                        className="min-w-0 flex-1 border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-indigo-600 focus:outline-none"
+                      />
+                      <button type="button" onClick={handleCreateCategory} disabled={categorySaving} className="border border-indigo-600 bg-indigo-600 px-3 py-2 text-[11px] font-bold text-white disabled:opacity-50">
+                        {categorySaving ? 'Saving…' : 'Save'}
+                      </button>
+                      <button type="button" onClick={() => setShowNewCategoryInput(false)} className="border border-slate-300 px-2.5 py-2 text-[11px] font-bold text-slate-600">
+                        Cancel
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 <div>

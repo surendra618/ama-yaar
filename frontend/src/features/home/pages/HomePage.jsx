@@ -1195,7 +1195,7 @@ export default function HomePage() {
       {/* 1. Hero Banner with 2s auto-slide and unified click redirection */}
       <section
         onClick={handleBannerClick}
-        className="relative w-full overflow-hidden bg-neutral-950 h-[560px] sm:h-[620px] lg:h-[670px] cursor-pointer group"
+        className="relative h-screen [height:100dvh] w-full overflow-hidden bg-neutral-950 cursor-pointer group"
       >
         {displaySlides.map((slide, sIdx) => {
           const isActive = sIdx === currentSlide % displaySlides.length;
@@ -1565,7 +1565,7 @@ export default function HomePage() {
 
           <div
             id="reels-cards-rail"
-            className="grid grid-flow-col auto-cols-[minmax(250px,1fr)] sm:auto-cols-auto sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4 overflow-x-auto sm:overflow-visible pb-4 pt-1 px-1 scrollbar-hide snap-x snap-mandatory"
+            className="grid grid-flow-col auto-cols-[minmax(250px,1fr)] sm:auto-cols-auto sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4 overflow-x-auto sm:overflow-visible pb-0 pt-1 px-1 scrollbar-hide snap-x snap-mandatory"
           >
             {displayReels.slice(0, 5).map((item, idx) => (
               <ReelCard

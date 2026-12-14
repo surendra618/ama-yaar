@@ -25,7 +25,7 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 
-const CATEGORIES = ['All Stories', 'Style Guide', 'Vibe & Trends', 'Streetwear Essentials', 'Culture Lab'];
+const DEFAULT_CATEGORIES = ['All Stories', 'Style Guide', 'Vibe & Trends', 'Streetwear Essentials', 'Culture Lab'];
 
 const FEATURED_EDITORIAL_IMAGES = [
   'https://images.unsplash.com/photo-1509631179647-0177331693ae?w=1200&q=85',
@@ -119,6 +119,7 @@ const DEFAULT_ARTICLES = [
 export default function BlogPage() {
   const navigate = useNavigate();
   const [selectedCategory, setSelectedCategory] = useState('All Stories');
+  const [categories, setCategories] = useState(DEFAULT_CATEGORIES);
   const [searchQuery, setSearchQuery] = useState('');
   const [articles, setArticles] = useState(DEFAULT_ARTICLES);
   const [activeImgIndex, setActiveImgIndex] = useState(0);
@@ -132,10 +133,12 @@ export default function BlogPage() {
 
   useEffect(() => {
     api
-      .get('/blogs')
+      .get('/blogs', { params: { _t: Date.now() } })
       .then((res) => {
-        const liveBlogs = res.data?.data?.blogs;
-        if (Array.isArray(liveBlogs) && liveBlogs.length > 0) {
+        const liveBlogs = Array.isArray(res.data?.data)
+          ? res.data.data
+          : res.data?.data?.blogs;
+        if (Array.isArray(liveBlogs)) {
           const formatted = liveBlogs.map((b, idx) => ({
             id: b._id || b.id || idx,
             title: b.title,
@@ -154,6 +157,18 @@ export default function BlogPage() {
       })
       .catch((err) => {
         console.error('Failed to fetch blogs from API, using default articles', err);
+      });
+
+    api
+      .get('/blogs/categories', { params: { _t: Date.now() } })
+      .then((res) => {
+        const liveCategories = res.data?.data;
+        if (Array.isArray(liveCategories)) {
+          setCategories(['All Stories', ...new Set(liveCategories.filter(Boolean))]);
+        }
+      })
+      .catch((err) => {
+        console.error('Failed to fetch blog categories', err);
       });
   }, []);
 
@@ -175,11 +190,11 @@ export default function BlogPage() {
       {/* 1. Top Header Banner */}
       <section className="bg-black py-14 sm:py-20 text-white text-center border-b border-neutral-800">
         <div className="mx-auto max-w-[1480px] px-4 sm:px-6 lg:px-12">
-          <span className="inline-flex items-center gap-2 text-xs sm:text-sm font-black uppercase tracking-[0.25em] text-[#e11d48]">
+          <span className="inline-flex items-center gap-2 text-xs sm:text-sm font-black uppercase tracking-[0.25em] text-white">
             <BookOpen className="h-4 w-4" /> AMA YAAR JOURNAL &amp; LOOKBOOKS
           </span>
-          <h1 className="mt-4 font-sans text-3xl sm:text-5xl lg:text-6xl font-black uppercase tracking-tight text-white leading-tight">
-            STREETWEAR <span className="text-[#e11d48]">STORIES &amp; CULTURE</span>
+          <h1 className="mt-4 font-sans text-3xl sm:text-5xl lg:text-6xl font-black uppercase tracking-tight text-[#B3B3B3] leading-tight">
+            STREETWEAR STORIES &amp; CULTURE
           </h1>
           <p className="mt-4 text-xs sm:text-sm text-neutral-400 max-w-xl mx-auto font-medium uppercase tracking-wider leading-relaxed">
             Style guides, fabric technology, drop shoulder fits, and deep dives into Indian urban fashion culture.
@@ -193,7 +208,7 @@ export default function BlogPage() {
 
           {/* Category Chips */}
           <div className="flex items-center gap-2 overflow-x-auto scrollbar-hide w-full md:w-auto pb-1 md:pb-0">
-            {CATEGORIES.map((cat) => {
+            {categories.map((cat) => {
               const isActive = selectedCategory === cat;
               return (
                 <button
