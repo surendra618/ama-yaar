@@ -86,11 +86,38 @@ const getCategories = async () => {
   const blogNames = await Blog.distinct('category', { category: { $nin: ['', null] } });
   const categoryNames = [...new Set(blogNames.map(normalizeCategoryName).filter(Boolean))];
 
-  // Include categories already stored on legacy blog records.
+  // Make legacy article categories manageable from the admin category picker too.
+  for (const name of categoryNames) {
+    const slug = categorySlug(name);
+    if (!slug) continue;
+    try {
+      await BlogCategory.updateOne({ slug }, { $setOnInsert: { name, slug } }, { upsert: true });
+    } catch (error) {
+      // Another category request may have inserted the same unique slug concurrently.
+      if (error.code !== 11000) throw error;
+    }
+  }
+
   const categories = await BlogCategory.find().sort({ name: 1 }).select('name').lean();
   const names = new Map(categories.map((category) => [category.name.toLowerCase(), category.name]));
   categoryNames.forEach((name) => names.set(name.toLowerCase(), names.get(name.toLowerCase()) || name));
   return [...names.values()].sort((a, b) => a.localeCompare(b));
+};
+
+const deleteCategory = async (value) => {
+  const name = normalizeCategoryName(value);
+  const slug = categorySlug(name);
+  const category = slug ? await BlogCategory.findOne({ slug }) : null;
+  if (!category) throw new ApiError(404, 'Blog category not found.');
+
+  const escapedName = category.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const articleCount = await Blog.countDocuments({ category: new RegExp(`^${escapedName}$`, 'i') });
+  if (articleCount > 0) {
+    throw new ApiError(409, `This category is assigned to ${articleCount} blog article${articleCount === 1 ? '' : 's'}. Reassign or delete those articles first.`);
+  }
+
+  await BlogCategory.deleteOne({ _id: category._id });
+  return category;
 };
 
 const createCategory = async (value) => {
@@ -147,6 +174,7 @@ module.exports = {
   getAllBlogs,
   getCategories,
   createCategory,
+  deleteCategory,
   getBlogById,
   createBlog,
   updateBlog,

@@ -8,6 +8,7 @@ const router = express.Router();
 router.get('/', controller.getBlogs);
 router.get('/categories', controller.getCategories);
 router.post('/categories', authenticate, role('admin', 'superadmin'), controller.createCategory);
+router.delete('/categories', authenticate, role('admin', 'superadmin'), controller.deleteCategory);
 router.get('/admin/all', controller.getAllBlogs);
 router.get('/:id', controller.getBlogById);
 router.post('/', controller.createBlog);

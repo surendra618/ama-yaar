@@ -23,6 +23,11 @@ const createCategory = asyncHandler(async (req, res) => {
   res.status(201).json(new ApiResponse(201, category, 'Blog category created successfully'));
 });
 
+const deleteCategory = asyncHandler(async (req, res) => {
+  const category = await service.deleteCategory(req.body?.name);
+  res.status(200).json(new ApiResponse(200, category, 'Blog category deleted successfully'));
+});
+
 const getBlogById = asyncHandler(async (req, res) => {
   const blog = await service.getBlogById(req.params.id);
   if (!blog) throw new ApiError(404, 'Blog not found');
@@ -71,6 +76,7 @@ module.exports = {
   getAllBlogs,
   getCategories,
   createCategory,
+  deleteCategory,
   getBlogById,
   createBlog,
   updateBlog,
