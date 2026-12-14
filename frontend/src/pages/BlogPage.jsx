@@ -194,7 +194,7 @@ export default function BlogPage() {
             <BookOpen className="h-4 w-4" /> AMA YAAR JOURNAL &amp; LOOKBOOKS
           </span>
           <h1 className="mt-4 font-sans text-3xl sm:text-5xl lg:text-6xl font-black uppercase tracking-tight text-[#B3B3B3] leading-tight">
-            STREETWEAR STORIES &amp; CULTURE
+            <span className='text-[#e11d48]'>STREETWEAR</span> STORIES &amp; CULTURE
           </h1>
           <p className="mt-4 text-xs sm:text-sm text-neutral-400 max-w-xl mx-auto font-medium uppercase tracking-wider leading-relaxed">
             Style guides, fabric technology, drop shoulder fits, and deep dives into Indian urban fashion culture.
