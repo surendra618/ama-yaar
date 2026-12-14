@@ -194,7 +194,7 @@ export default function BlogPage() {
             <BookOpen className="h-4 w-4" /> AMA YAAR JOURNAL &amp; LOOKBOOKS
           </span>
           <h1 className="mt-4 font-sans text-3xl sm:text-5xl lg:text-6xl font-black uppercase tracking-tight text-[#B3B3B3] leading-tight">
-            <span className='text-[#e11d48]'>STREETWEAR</span> STORIES &amp; CULTURE
+            <span className='text-white'>STREETWEAR</span> STORIES &amp; CULTURE
           </h1>
           <p className="mt-4 text-xs sm:text-sm text-neutral-400 max-w-xl mx-auto font-medium uppercase tracking-wider leading-relaxed">
             Style guides, fabric technology, drop shoulder fits, and deep dives into Indian urban fashion culture.
@@ -463,10 +463,10 @@ export default function BlogPage() {
             <div className="bg-neutral-900/90 border border-neutral-800 p-6 flex flex-col justify-between hover:border-neutral-700 transition duration-300 group rounded-none">
               <div>
                 <div className="flex items-center justify-between mb-4">
-                  <span className="text-[10px] font-black tracking-widest text-[#e11d48] uppercase">
+                  <span className="text-[10px] font-black tracking-widest text-white uppercase">
                     01 / FABRIC DENSITY
                   </span>
-                  <ShieldCheck className="h-5 w-5 text-[#e11d48] group-hover:scale-110 transition duration-300" />
+                  <ShieldCheck className="h-5 w-5 text-white group-hover:scale-110 transition duration-300" />
                 </div>
                 <h3 className="text-lg font-black uppercase italic text-white transition">
                   240+ GSM Heavy Cotton
@@ -478,7 +478,7 @@ export default function BlogPage() {
 
               <div className="mt-6 pt-4 border-t border-neutral-800 flex items-center justify-between text-[11px] font-bold text-neutral-500">
                 <span>TEST RATING</span>
-                <span className="text-[#e11d48]">240+ GSM</span>
+                <span className="text-white">240+ GSM</span>
               </div>
             </div>
 
@@ -486,10 +486,10 @@ export default function BlogPage() {
             <div className="bg-neutral-900/90 border border-neutral-800 p-6 flex flex-col justify-between hover:border-neutral-700 transition duration-300 group rounded-none">
               <div>
                 <div className="flex items-center justify-between mb-4">
-                  <span className="text-[10px] font-black tracking-widest text-[#e11d48] uppercase">
+                  <span className="text-[10px] font-black tracking-widest text-white uppercase">
                     02 / SILHOUETTE
                   </span>
-                  <Maximize2 className="h-5 w-5 text-[#e11d48] group-hover:scale-110 transition duration-300" />
+                  <Maximize2 className="h-5 w-5 text-white group-hover:scale-110 transition duration-300" />
                 </div>
                 <h3 className="text-lg font-black uppercase italic text-white transition">
                   Boxy Drop Shoulder
@@ -501,7 +501,7 @@ export default function BlogPage() {
 
               <div className="mt-6 pt-4 border-t border-neutral-800 flex items-center justify-between text-[11px] font-bold text-neutral-500">
                 <span>FIT PROFILE</span>
-                <span className="text-[#e11d48]">100% RELAXED</span>
+                <span className="text-white">100% RELAXED</span>
               </div>
             </div>
 
@@ -509,10 +509,10 @@ export default function BlogPage() {
             <div className="bg-neutral-900/90 border border-neutral-800 p-6 flex flex-col justify-between hover:border-neutral-700 transition duration-300 group rounded-none">
               <div>
                 <div className="flex items-center justify-between mb-4">
-                  <span className="text-[10px] font-black tracking-widest text-[#e11d48] uppercase">
+                  <span className="text-[10px] font-black tracking-widest text-white uppercase">
                     03 / PRESHRUNK BIO-WASH
                   </span>
-                  <Zap className="h-5 w-5 text-[#e11d48] group-hover:scale-110 transition duration-300" />
+                  <Zap className="h-5 w-5 text-white group-hover:scale-110 transition duration-300" />
                 </div>
                 <h3 className="text-lg font-black uppercase italic text-white transition">
                   Zero Shrinkage Guarantee
@@ -524,7 +524,7 @@ export default function BlogPage() {
 
               <div className="mt-6 pt-4 border-t border-neutral-800 flex items-center justify-between text-[11px] font-bold text-neutral-500">
                 <span>SHRINK TOLERANCE</span>
-                <span className="text-[#e11d48]">0.0% ZERO</span>
+                <span className="text-white">0.0% ZERO</span>
               </div>
             </div>
 
@@ -532,10 +532,10 @@ export default function BlogPage() {
             <div className="bg-neutral-900/90 border border-neutral-800 p-6 flex flex-col justify-between hover:border-neutral-700 transition duration-300 group rounded-none">
               <div>
                 <div className="flex items-center justify-between mb-4">
-                  <span className="text-[10px] font-black tracking-widest text-[#e11d48] uppercase">
+                  <span className="text-[10px] font-black tracking-widest text-white uppercase">
                     04 / HIGH-DENSITY PRINT
                   </span>
-                  <Palette className="h-5 w-5 text-[#e11d48] group-hover:scale-110 transition duration-300" />
+                  <Palette className="h-5 w-5 text-white group-hover:scale-110 transition duration-300" />
                 </div>
                 <h3 className="text-lg font-black uppercase italic text-white transition">
                   Crack-Resistant Pigments
@@ -547,7 +547,7 @@ export default function BlogPage() {
 
               <div className="mt-6 pt-4 border-t border-neutral-800 flex items-center justify-between text-[11px] font-bold text-neutral-500">
                 <span>DURABILITY</span>
-                <span className="text-[#e11d48]">50+ WASHES</span>
+                <span className="text-white">50+ WASHES</span>
               </div>
             </div>
           </div>
@@ -555,19 +555,19 @@ export default function BlogPage() {
           {/* Quick Metrics Strip */}
           <div className="mt-14 pt-10 border-t border-neutral-800 grid grid-cols-2 sm:grid-cols-4 gap-6 text-center">
             <div>
-              <span className="text-2xl sm:text-3xl font-black text-[#e11d48] uppercase italic block">240+ GSM</span>
+              <span className="text-2xl sm:text-3xl font-black text-white uppercase italic block">240+ GSM</span>
               <span className="text-[10px] sm:text-xs font-bold uppercase tracking-widest text-neutral-400">Cotton Terry</span>
             </div>
             <div>
-              <span className="text-2xl sm:text-3xl font-black text-[#e11d48] uppercase italic block">100%</span>
+              <span className="text-2xl sm:text-3xl font-black text-white uppercase italic block">100%</span>
               <span className="text-[10px] sm:text-xs font-bold uppercase tracking-widest text-neutral-400">Combed Organic</span>
             </div>
             <div>
-              <span className="text-2xl sm:text-3xl font-black text-[#e11d48] uppercase italic block">0.0%</span>
+              <span className="text-2xl sm:text-3xl font-black text-white uppercase italic block">0.0%</span>
               <span className="text-[10px] sm:text-xs font-bold uppercase tracking-widest text-neutral-400">Post-Wash Shrinkage</span>
             </div>
             <div>
-              <span className="text-2xl sm:text-3xl font-black text-[#e11d48] uppercase italic block">50+</span>
+              <span className="text-2xl sm:text-3xl font-black text-white uppercase italic block">50+</span>
               <span className="text-[10px] sm:text-xs font-bold uppercase tracking-widest text-neutral-400">Machine Wash Tested</span>
             </div>
           </div>
@@ -652,7 +652,7 @@ export default function BlogPage() {
       {/* 7. Newsletter VIP Access Section */}
       <section className="bg-black py-16 sm:py-20 text-white text-center border-t border-neutral-800">
         <div className="mx-auto max-w-[1480px] px-4 sm:px-6 lg:px-12">
-          <span className="inline-flex items-center justify-center h-12 w-12 bg-neutral-900 text-[#e11d48] border border-neutral-800 rounded-md mb-4">
+          <span className="inline-flex items-center justify-center h-12 w-12 bg-neutral-900 text-white border border-neutral-800 rounded-md mb-4">
             <Flame className="h-6 w-6" />
           </span>
           <h2 className="text-2xl sm:text-4xl font-black text-white uppercase italic tracking-tight">STAY AHEAD OF THE DROPS</h2>

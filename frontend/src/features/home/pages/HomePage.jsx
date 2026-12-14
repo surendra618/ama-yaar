@@ -291,7 +291,7 @@ function ReelCard({ item, onOpenModal }) {
           preload="auto"
           onLoadedData={(e) => {
             e.currentTarget.muted = true;
-            e.currentTarget.play().catch(() => {});
+            e.currentTarget.play().catch(() => { });
           }}
           onError={() => setHasError(true)}
           className="h-full w-full object-cover"
@@ -470,7 +470,7 @@ function ReelShoppingModal({ reel, onClose, onNext, onPrev }) {
               webkit-playsinline="true"
               preload="auto"
               onLoadedData={(e) => {
-                e.currentTarget.play().catch(() => {});
+                e.currentTarget.play().catch(() => { });
               }}
               className="h-full w-full object-cover"
             />
@@ -906,7 +906,7 @@ export default function HomePage() {
         const d = res.data?.data || res.data;
         if (d) setHappyCustomers(d);
       })
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   const handleNewsletterSubmit = async (e) => {
@@ -1055,7 +1055,7 @@ export default function HomePage() {
     if (displaySlides.length <= 1) return;
     const heroTimer = setInterval(() => {
       setCurrentSlide((prev) => (prev + 1) % displaySlides.length);
-    }, 2000);
+    }, 5000);
     return () => clearInterval(heroTimer);
   }, [displaySlides.length]);
 
@@ -1755,16 +1755,10 @@ export default function HomePage() {
           {/* Left: heading */}
           <div className="text-white flex-1 text-center md:text-left">
             <h2 className="font-display text-xl sm:text-3xl md:text-4xl font-extrabold leading-tight tracking-tight sm:tracking-wide">
-              STAY UPTO DATE{" "}
-              <span className="font-script italic font-normal text-white/90">
-                About
-              </span>
+              STAY UPTO DATE ABOUT{" "}
             </h2>
             <h2 className="font-display text-xl sm:text-3xl md:text-4xl font-extrabold leading-tight tracking-tight sm:tracking-wide mt-0.5 sm:mt-1">
-              OUR LATEST{" "}
-              <span className="font-script italic font-normal text-white/90">
-                Offer
-              </span>
+              OUR LATEST OFFER{" "}
             </h2>
           </div>
           {/* Right: email input & form */}
