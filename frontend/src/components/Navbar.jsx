@@ -18,6 +18,7 @@ import {
   Truck,
   Headphones,
   Sparkles,
+  MessageCircle,
 } from "lucide-react";
 import { logout, checkAuth } from "../features/auth/authSlice";
 import { fetchCart, openDrawer } from "../features/cart/cartSlice";
@@ -30,6 +31,7 @@ import {
 import AuthPopupModal from "./AuthPopupModal";
 import socket, { joinUserRoom } from "../lib/socket";
 import toast from "../utils/toast";
+import api from "../lib/axios";
 
 // Social Media marks for navigation drawer
 const FacebookIcon = (props) => (
@@ -388,10 +390,28 @@ export default function Navbar() {
 
   const [searchQuery, setSearchQuery] = useState("");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [supportPhone, setSupportPhone] = useState("+91 98765 43210 / +91 88000 11223");
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [notifMenuOpen, setNotifMenuOpen] = useState(false);
   const [activeMegaMenu, setActiveMegaMenu] = useState(null);
   const [mobileExpandedSection, setMobileExpandedSection] = useState(null);
+
+  useEffect(() => {
+    api.get("/settings/delivery", { skipLoader: true })
+      .then((res) => {
+        const phone = res.data?.data?.contactPhone;
+        if (phone) setSupportPhone(phone);
+      })
+      .catch(() => {});
+  }, []);
+
+  const whatsappNumber = (() => {
+    const digits = supportPhone.split("/")[0].replace(/\D/g, "");
+    return digits.length === 10 ? `91${digits}` : digits;
+  })();
+  const whatsappHref = whatsappNumber
+    ? `https://wa.me/${whatsappNumber}`
+    : "https://wa.me/919876543210";
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
@@ -940,10 +960,10 @@ export default function Navbar() {
               animate={{ x: 0 }}
               exit={{ x: "-100%" }}
               transition={{ type: "tween", duration: 0.25 }}
-              className="relative z-10 w-full max-w-md bg-white h-full flex flex-col shadow-2xl overflow-y-auto"
+              className="relative z-10 flex h-[100dvh] max-h-[100dvh] w-full max-w-md flex-col overflow-hidden bg-white shadow-2xl"
             >
               {/* Drawer Top Header */}
-              <div className="flex items-center justify-between px-6 py-4 border-b border-neutral-100 bg-white sticky top-0 z-20">
+              <div className="flex shrink-0 items-center justify-between px-6 py-4 border-b border-neutral-100 bg-white z-20">
                 <Link to="/" onClick={() => setMobileMenuOpen(false)}>
                   <img
                     src="/logo-black.png"
@@ -961,7 +981,7 @@ export default function Navbar() {
               </div>
 
               {/* Drawer Search Input */}
-              <div className="p-6 pb-2">
+              <div className="shrink-0 px-6 pt-4 pb-1">
                 <form
                   onSubmit={(e) => {
                     handleSearch(e);
@@ -982,60 +1002,60 @@ export default function Navbar() {
               </div>
 
               {/* Clean Direct Navigation Links */}
-              <div className="flex-1 px-6 py-4 space-y-1 overflow-y-auto">
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pt-2 pb-4 space-y-1">
                 <Link
                   to="/products"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="block py-3 text-xs sm:text-sm font-black tracking-widest uppercase text-black hover:text-neutral-500 border-b border-neutral-100 transition"
+                  className="flex min-h-12 items-center py-3 text-xs sm:text-sm font-black tracking-widest uppercase text-black hover:text-neutral-500 border-b border-neutral-100 transition"
                 >
                   SHOP ALL
                 </Link>
                 <Link
                   to="/products?isNewArrival=true"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="block py-3 text-xs sm:text-sm font-black tracking-widest uppercase text-black hover:text-neutral-500 border-b border-neutral-100 transition"
+                  className="flex min-h-12 items-center py-3 text-xs sm:text-sm font-black tracking-widest uppercase text-black hover:text-neutral-500 border-b border-neutral-100 transition"
                 >
                   NEW ARRIVALS
                 </Link>
                 <Link
                   to="/products?isBestSeller=true"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="block py-3 text-xs sm:text-sm font-black tracking-widest uppercase text-black hover:text-neutral-500 border-b border-neutral-100 transition"
+                  className="flex min-h-12 items-center py-3 text-xs sm:text-sm font-black tracking-widest uppercase text-black hover:text-neutral-500 border-b border-neutral-100 transition"
                 >
                   BEST SELLERS
                 </Link>
                 <Link
                   to="/products?category=oversized-printed"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="block py-3 text-xs sm:text-sm font-black tracking-widest uppercase text-black hover:text-neutral-500 border-b border-neutral-100 transition"
+                  className="flex min-h-12 items-center py-3 text-xs sm:text-sm font-black tracking-widest uppercase text-black hover:text-neutral-500 border-b border-neutral-100 transition"
                 >
                   OVERSIZED FITS
                 </Link>
                 <Link
                   to="/track"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="flex items-center gap-2 py-3 text-xs sm:text-sm font-black tracking-widest uppercase text-amber-700 hover:text-black border-b border-neutral-100 transition"
+                  className="flex min-h-12 items-center gap-2 py-3 text-xs sm:text-sm font-black tracking-widest uppercase text-amber-700 hover:text-black border-b border-neutral-100 transition"
                 >
                   <Truck className="h-4 w-4 text-amber-600" /> TRACK ORDER
                 </Link>
                 <Link
                   to="/pages/creators"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="flex items-center gap-2 py-3 text-xs sm:text-sm font-black tracking-widest uppercase text-amber-500 hover:text-amber-400 border-b border-neutral-100 transition"
+                  className="flex min-h-12 items-center gap-2 py-3 text-xs sm:text-sm font-black tracking-widest uppercase text-amber-500 hover:text-amber-400 border-b border-neutral-100 transition"
                 >
                   <Sparkles className="h-4 w-4 text-amber-500" /> CREATORS PROGRAM
                 </Link>
                 <Link
                   to="/customer-support"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="flex items-center gap-2 py-3 text-xs sm:text-sm font-black tracking-widest uppercase text-black hover:text-neutral-500 border-b border-neutral-100 transition"
+                  className="flex min-h-12 items-center gap-2 py-3 text-xs sm:text-sm font-black tracking-widest uppercase text-black hover:text-neutral-500 border-b border-neutral-100 transition"
                 >
                   <Headphones className="h-4 w-4 text-neutral-700" /> CUSTOMER SUPPORT
                 </Link>
               </div>
 
               {/* Drawer Bottom Auth & Wishlist */}
-              <div className="p-6 border-t border-neutral-100 bg-neutral-50 space-y-2.5">
+              <div className="shrink-0 max-h-[34dvh] overflow-y-auto overscroll-contain px-6 py-3 border-t border-neutral-100 bg-neutral-50 space-y-2">
                 <Link
                   to="/account/wishlist"
                   onClick={() => setMobileMenuOpen(false)}
@@ -1114,6 +1134,15 @@ export default function Navbar() {
                       className="flex h-9 w-9 items-center justify-center rounded-full bg-[#ff0000] text-white shadow-xs transition hover:scale-110 active:scale-95"
                     >
                       <YoutubeIcon className="h-4 w-4" />
+                    </a>
+                    <a
+                      href={whatsappHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`Chat with support on WhatsApp at ${supportPhone}`}
+                      className="flex h-9 w-9 items-center justify-center rounded-full bg-[#25d366] text-white shadow-xs transition hover:scale-110 active:scale-95"
+                    >
+                      <MessageCircle className="h-4 w-4" />
                     </a>
                   </div>
                 </div>
